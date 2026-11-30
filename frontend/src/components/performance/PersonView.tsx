@@ -74,7 +74,9 @@ function Body({ d, url, manager }: { d: PersonData; url: PerfUrl; manager: boole
                   {Math.abs(row.movement)} since the last period
                 </span>
               ) : (
-                !row.ranked && <span className="text-xs text-on-dark">Not ranked yet · {row.tasks} of 5 tasks</span>
+                <span className="text-xs text-on-dark">
+                  {row.tasks} {row.tasks === 1 ? 'task' : 'tasks'} this period
+                </span>
               )}
             </div>
           </dl>

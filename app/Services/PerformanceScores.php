@@ -26,13 +26,13 @@ use Illuminate\Support\Facades\Schema;
  * decision speed 20 · client rating 15 · estimate quality 10.
  *
  * Every measure is 0–100 before weighting. A measure with no data is left out
- * and the others are re-weighted. Fewer than 5 tasks = not ranked.
+ * and the others are re-weighted. Everyone is ranked, however many tasks
+ * they had (the 5-task minimum was removed on 2026-11-30).
  */
 class PerformanceScores
 {
     public const STAFF_ROLES = ['staff', 'intern'];
     public const PM_ROLES = ['project_manager'];
-    public const MIN_TASKS = 5;
 
     public const WEIGHTS = [
         'staff' => ['completed' => 80, 'attendance' => 20],
@@ -96,13 +96,13 @@ class PerformanceScores
         return collect($this->board($board))->first(fn ($r) => $r['user']['id'] === $user->id);
     }
 
-    /** Ranked boards first by score, unranked after them by score. */
+    /** Everyone ranked by score; a tie goes to whoever had more tasks. */
     private function rank(array $rows): array
     {
-        usort($rows, fn ($a, $b) => [$b['ranked'], $b['score'] ?? -1, $b['tasks']] <=> [$a['ranked'], $a['score'] ?? -1, $a['tasks']]);
+        usort($rows, fn ($a, $b) => [$b['score'] ?? -1, $b['tasks']] <=> [$a['score'] ?? -1, $a['tasks']]);
         $rank = 0;
         foreach ($rows as &$row) {
-            $row['rank'] = $row['ranked'] ? ++$rank : null;
+            $row['rank'] = ++$rank;
             $row['movement'] = null;
         }
         return $rows;
@@ -167,7 +167,6 @@ class PerformanceScores
         return [
             'user' => ['id' => $u->id, 'name' => $u->fullName(), 'role' => $u->role],
             'score' => $weights > 0 ? (int) round($weighted / $weights) : null,
-            'ranked' => $taskCount >= self::MIN_TASKS,
             'tasks' => $taskCount,
             'measures' => $measures,
         ];

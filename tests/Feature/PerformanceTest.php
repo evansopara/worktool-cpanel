@@ -192,7 +192,7 @@ class PerformanceTest extends TestCase
         return $t;
     }
 
-    public function test_staff_score_uses_the_weights_and_needs_five_tasks(): void
+    public function test_staff_score_uses_the_weights_and_ranks_everyone(): void
     {
         // Victor: 3 completed + 1 in review of 5 assigned (80), attendance 1 of 1 (100).
         foreach (range(1, 3) as $_) {
@@ -200,13 +200,14 @@ class PerformanceTest extends TestCase
         }
         $this->task($this->staff, '2026-10-26 15:00:00')->update(['status' => 'review']);
         $this->task($this->staff, null);
-        // Godwin: only 4 tasks.
+        // Godwin: 4 tasks, all completed, but missed his check (100*.80 + 0 = 80).
         foreach (range(1, 4) as $_) {
             $this->task($this->intern, '2026-10-26 15:00:00');
         }
         $this->fireAt();
         Carbon::setTestNow(Carbon::parse('2026-10-26 14:20:00'));
         AttendanceCheck::where('user_id', $this->staff->id)->update(['status' => 'answered', 'responded_at' => now()]);
+        AttendanceCheck::where('user_id', $this->intern->id)->update(['status' => 'missed']);
         Carbon::setTestNow(Carbon::parse('2026-10-27 09:00:00'));
 
         Sanctum::actingAs($this->staff);
@@ -221,9 +222,12 @@ class PerformanceTest extends TestCase
         $this->assertSame(['completed' => 80, 'attendance' => 20], $res->json('weights'));
         $this->assertSame(1, $victor['rank']);
 
+        // No 5-task minimum: 4 tasks is ranked like anyone else.
         $godwin = $rows[$this->intern->id];
-        $this->assertFalse($godwin['ranked']);
-        $this->assertNull($godwin['rank']);
+        $this->assertSame(4, $godwin['tasks']);
+        $this->assertSame(80, $godwin['score']);
+        $this->assertSame(2, $godwin['rank']);
+        $this->assertArrayNotHasKey('min_tasks', $res->json());
 
         // Staff see their own row and the measure that would lift them most.
         $this->assertSame($this->staff->id, $res->json('me.user.id'));

@@ -64,7 +64,7 @@ export function LeaderboardTab({ url, manager, meId }: { url: PerfUrl; manager: 
               <section aria-label="Full ranking" className={cn(card, 'hidden flex-col gap-3 lg:flex')}>
                 <BoardTable rows={d.rows} board={url.board} meId={manager ? undefined : meId} onOpen={manager ? url.openPerson : undefined} />
                 <p className="m-0 text-xs text-ink-3">
-                  {scoreFormula(url.board)} · Minimum {d.min_tasks} tasks to be ranked; approved leave is excluded.
+                  {scoreFormula(url.board)} · Approved leave is excluded.
                 </p>
               </section>
               <div className="flex flex-col gap-3 lg:hidden">

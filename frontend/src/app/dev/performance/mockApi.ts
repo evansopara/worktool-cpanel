@@ -28,23 +28,19 @@ const person = (id: number) => {
 };
 
 function staffRows(): BoardRow[] {
-  return STAFF.map(([id, name, role, score, onTime, first, est, att, move, tasks], i) => {
-    const ranked = tasks >= 5;
-    return {
-      user: { id, name, role },
-      score,
-      rank: ranked ? i + 1 : null,
-      ranked,
-      tasks,
-      movement: move,
-      measures: {
-        on_time: { value: onTime, score: onTime, weight: 40, ok: Math.round((tasks * onTime) / 100), total: tasks },
-        first_time: { value: first, score: first, weight: 25, sent_back: first < 90 ? 1 : 0, total: tasks },
-        estimate: { value: est, score: 100 - Math.abs(est - 100), weight: 15 },
-        attendance: { value: att, score: att, weight: 20, late: 0, missed: att < 100 ? 1 : 0, total: 5 },
-      },
-    };
-  });
+  // Sample columns from the old score: on-time doubles as completed here.
+  return STAFF.map(([id, name, role, score, onTime, , , att, move, tasks], i) => ({
+    user: { id, name, role },
+    score,
+    rank: i + 1,
+    tasks,
+    movement: move,
+    measures: {
+      completed: { value: onTime, score: onTime, weight: 80, ok: Math.round((tasks * onTime) / 100), total: tasks },
+      attendance: { value: att, score: att, weight: 20, late: 0, missed: att < 100 ? 1 : 0, total: 5 },
+      on_time: { value: onTime, score: onTime, ok: Math.round((tasks * onTime) / 100), total: tasks },
+    },
+  }));
 }
 
 type PM = [id: number, name: string, score: number, team: number, sched: number, dec: number, client: number, est: number, move: number | null];
@@ -59,7 +55,6 @@ function pmRows(): BoardRow[] {
     user: { id, name, role: 'project_manager' },
     score,
     rank: i + 1,
-    ranked: true,
     tasks: 20,
     movement: move,
     measures: {
@@ -141,7 +136,6 @@ export function performanceMock(viewerId: number): AxiosAdapter {
         ...range,
         board,
         weights: {},
-        min_tasks: 5,
         rows,
         me: me ? { ...me, lift: 'attendance' } : null,
         my_attendance: viewerId === 10 ? { days: personDays(10), rate: 80 } : null,

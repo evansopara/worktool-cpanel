@@ -92,7 +92,6 @@ class PerformanceController extends Controller
         return response()->json($this->range($s) + [
             'board' => $board,
             'weights' => PerformanceScores::WEIGHTS[$board],
-            'min_tasks' => PerformanceScores::MIN_TASKS,
             'rows' => $rows,
             'me' => $me,
             // The strip under "Your position": staff see only their own days.

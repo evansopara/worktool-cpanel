@@ -88,7 +88,7 @@ export function YouTag() {
   return <span className="rounded-full bg-ink px-2 py-0.5 text-[10.5px] font-bold text-yellow">You</span>;
 }
 
-const notRanked = (r: BoardRow) => `Not ranked yet · ${r.tasks} of 5 tasks`;
+const tasksText = (n: number) => `${n} ${n === 1 ? 'task' : 'tasks'}`;
 
 /** Top 3: #2, #1 (centre, black), #3 (spec §4). */
 export function Podium({ rows, compact }: { rows: BoardRow[]; compact?: boolean }) {
@@ -211,7 +211,7 @@ export function BoardTable({
                 <td className="px-2 py-3">
                   <PersonCell
                     name={r.user.name}
-                    sub={r.ranked ? `${roleName(r.user.role)}${showTasks ? ` · ${r.tasks} tasks` : ''}` : notRanked(r)}
+                    sub={`${roleName(r.user.role)}${showTasks ? ` · ${tasksText(r.tasks)}` : ''}`}
                     tag={me ? <YouTag /> : undefined}
                     onOpen={onOpen ? () => onOpen(r.user.id) : undefined}
                   />
@@ -254,7 +254,7 @@ export function BoardList({ rows, board, meId, onOpen }: { rows: BoardRow[]; boa
                 <span className="truncate">{r.user.name}</span>
                 {r.user.id === meId && <YouTag />}
               </span>
-              <span className="truncate text-[13px] text-ink-3">{r.ranked ? `${measureText(key, m)} ${board === 'pm' ? 'on time' : 'completed'}` : notRanked(r)}</span>
+              <span className="truncate text-[13px] text-ink-3">{board === 'pm' ? `${measureText(key, m)} on time · ${tasksText(r.tasks)}` : `${m?.ok ?? 0} of ${tasksText(r.tasks)} completed`}</span>
             </span>
             <span className="flex shrink-0 flex-col items-end">
               <span className="font-display text-[19px] font-bold">{r.score ?? '—'}</span>
@@ -339,9 +339,9 @@ export function MyPositionCard({ row, lift, range }: { row: BoardRow; lift: stri
       <span className="font-display text-[38px] leading-none font-bold tracking-[-0.03em] lg:text-[46px]">{row.rank ? `#${row.rank}` : '—'}</span>
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="text-[15px] font-bold lg:text-base">
-          {row.ranked ? `Your position ${word} · ${row.score ?? '—'} points` : `Not ranked yet · ${row.tasks} of 5 tasks ${word}`}
+          Your position {word} · {row.score ?? '—'} points · {tasksText(row.tasks)}
         </span>
-        <span className="text-[13px] text-ink-2">{[row.ranked ? move : null, liftText].filter(Boolean).join(' · ')}</span>
+        <span className="text-[13px] text-ink-2">{[move, liftText].filter(Boolean).join(' · ')}</span>
       </span>
     </section>
   );

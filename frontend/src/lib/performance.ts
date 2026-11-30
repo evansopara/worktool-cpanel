@@ -13,7 +13,8 @@ export type PersonRef = { id: number; name: string; role: string };
 export type Measure = {
   value: number | null;
   score: number | null;
-  weight: number;
+  /** Its share of the score; missing for measures shown but not scored (on-time for staff) */
+  weight?: number;
   ok?: number;
   total?: number;
   sent_back?: number;
@@ -25,7 +26,6 @@ export type BoardRow = {
   user: PersonRef;
   score: number | null;
   rank: number | null;
-  ranked: boolean;
   tasks: number;
   movement: number | null;
   measures: Record<string, Measure>;
@@ -59,7 +59,6 @@ export type Overview = Range & {
 export type Leaderboard = Range & {
   board: Board;
   weights: Record<string, number>;
-  min_tasks: number;
   rows: BoardRow[];
   me: (BoardRow & { lift: string | null }) | null;
   my_attendance: { days: DayCheck[]; rate: number | null } | null;
