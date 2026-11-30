@@ -233,6 +233,8 @@ export interface LeaveApplication {
   leave_type: string;
   start_date: string;
   end_date: string;
+  /** Chosen days ("YYYY-MM-DD"); null when the leave is the whole range */
+  dates?: string[] | null;
   total_days?: number;
   reason?: string;
   status: 'pending' | 'approved' | 'rejected';

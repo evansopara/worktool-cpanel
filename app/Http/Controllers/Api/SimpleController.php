@@ -41,19 +41,40 @@ class SimpleController extends Controller
 
     public function leaveStore(Request $request)
     {
+        // Either a range (start_date–end_date) or chosen days (dates), e.g.
+        // the 23rd, 26th and 28th without the days between.
         $data = $request->validate([
-            'leave_type' => 'required|string|in:day_off,leave_of_absence',
-            'start_date' => 'required|date',
-            'end_date' => 'required|date|after_or_equal:start_date',
+            'leave_type' => ['required', 'string', Rule::in(LeaveApplication::TYPES)],
+            'dates' => 'nullable|array|min:1|max:60',
+            'dates.*' => 'required|date_format:Y-m-d|distinct',
+            'start_date' => 'required_without:dates|nullable|date',
+            'end_date' => 'required_without:dates|nullable|date|after_or_equal:start_date',
             'reason' => 'nullable|string',
         ]);
 
-        $start = Carbon::parse($data['start_date']);
-        $end = Carbon::parse($data['end_date']);
-        $workingDays = 0;
-        for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
-            if (!$d->isWeekend()) {
-                $workingDays++;
+        if (!empty($data['dates'])) {
+            $dates = collect($data['dates'])->sort()->values();
+            $weekend = $dates->first(fn ($d) => Carbon::parse($d)->isWeekend());
+            if ($weekend) {
+                return response()->json([
+                    'message' => Carbon::parse($weekend)->format('D j M') . ' is a weekend. Choose working days only (Monday to Friday).',
+                    'errors' => ['dates' => ['Choose working days only.']],
+                ], 422);
+            }
+            $data['dates'] = $dates->all();
+            $data['start_date'] = $dates->first();
+            $data['end_date'] = $dates->last();
+            $start = Carbon::parse($data['start_date']);
+            $workingDays = $dates->count();
+        } else {
+            $data['dates'] = null;
+            $start = Carbon::parse($data['start_date']);
+            $end = Carbon::parse($data['end_date']);
+            $workingDays = 0;
+            for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
+                if (!$d->isWeekend()) {
+                    $workingDays++;
+                }
             }
         }
 
@@ -88,7 +109,7 @@ class SimpleController extends Controller
                 $recipientId,
                 'leave_application',
                 'New Leave Application',
-                "{$leave->user->first_name} submitted a leave request ({$leave->start_date} – {$leave->end_date}).",
+                "{$leave->user->first_name} submitted a leave request ({$this->leavePeriod($leave)}).",
                 $leave->id,
                 'leave_application',
             );
@@ -118,12 +139,28 @@ class SimpleController extends Controller
             $leave->user_id,
             'leave_decided',
             "Leave Application {$label}",
-            "Your leave request ({$leave->start_date} – {$leave->end_date}) was {$data['status']}.",
+            "Your leave request ({$this->leavePeriod($leave)}) was {$data['status']}.",
             $leave->id,
             'leave_application',
         );
 
         return response()->json($leave->load(['user', 'reviewer']));
+    }
+
+    /** "23 Nov – 28 Nov 2026", or "23, 26 and 28 Nov 2026" for chosen days. */
+    private function leavePeriod(LeaveApplication $leave): string
+    {
+        $start = Carbon::parse($leave->start_date);
+        $end = Carbon::parse($leave->end_date);
+        if (!empty($leave->dates)) {
+            $days = collect($leave->dates)->map(fn ($d) => Carbon::parse($d));
+            $sameMonth = $start->format('Y-m') === $end->format('Y-m');
+            $parts = $days->map(fn ($d) => $sameMonth ? $d->format('j') : $d->format('j M'))->all();
+            $last = array_pop($parts);
+            $list = $parts ? implode(', ', $parts) . ' and ' . $last : $last;
+            return $list . ($sameMonth ? $end->format(' M Y') : $end->format(' Y'));
+        }
+        return $start->isSameDay($end) ? $start->format('j M Y') : $start->format('j M') . ' – ' . $end->format('j M Y');
     }
 
     // ==================== BOOKINGS ====================

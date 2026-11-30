@@ -86,6 +86,8 @@ class Attendance
         return LeaveApplication::where('status', 'approved')
             ->whereDate('start_date', '<=', $date)
             ->whereDate('end_date', '>=', $date)
+            ->get()
+            ->filter(fn (LeaveApplication $l) => $l->covers(Carbon::parse($date)->toDateString()))
             ->pluck('user_id')
             ->unique()
             ->values();

@@ -197,9 +197,7 @@ class PerformanceScores
 
         return $tasks->reject(function (Task $t) use ($leave) {
             $day = $t->deadline->toDateString();
-            return $leave->get($t->assignee_id, collect())->contains(
-                fn ($l) => Carbon::parse($l->start_date)->toDateString() <= $day && Carbon::parse($l->end_date)->toDateString() >= $day,
-            );
+            return $leave->get($t->assignee_id, collect())->contains(fn (LeaveApplication $l) => $l->covers($day));
         })->values();
     }
 

@@ -12,8 +12,9 @@ import { cn } from '@/lib/utils';
 import { Avatar, Button, IconButton, Sheet, SheetActions, SheetDescription, SheetTitle, StatusPill, initials, type StatusTone } from '@/components/wc';
 import { PageBody } from '@/components/shell/PageHeader';
 import { errorText, fmtWhen } from '@/lib/tasks';
-import { fmtDay, fmtRange } from '@/lib/projects';
+import { fmtDay } from '@/lib/projects';
 import { roleLabel } from '@/components/shell/nav';
+import { fmtLeaveDays, leaveTypeLabel } from '@/lib/leave';
 import { useAuth } from '@/providers/AuthProvider';
 
 // People hub for Operations Managers and Team Leads (People / MPeople
@@ -28,6 +29,7 @@ type Leave = {
   leave_type: string;
   start_date: string;
   end_date: string;
+  dates?: string[] | null;
   total_days?: number | null;
   reason?: string | null;
   status: 'pending' | 'approved' | 'rejected';
@@ -61,7 +63,7 @@ type Complaint = {
 type Member = Person & { role: string; department?: string | null; specialization?: string | null; work_status?: string | null };
 
 const name = (p?: Person | null) => (p ? `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim() : '—');
-const leaveType = (t: string) => ({ day_off: 'Day Off', leave_of_absence: 'Leave of Absence' })[t] ?? t.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+const leaveType = leaveTypeLabel;
 const days = (n?: number | null) => (n ? `${n} day${n === 1 ? '' : 's'}` : '—');
 const ROLE_ORDER = ['operations_manager', 'team_lead', 'project_manager', 'staff', 'intern', 'customer_support_officer', 'client'];
 const AVATAR_TONES = ['bg-yellow text-ink', 'bg-ink text-yellow', 'bg-review-tint text-review', 'bg-done-tint text-done'];
@@ -173,7 +175,7 @@ function LeaveDetails({ leave: l, onClose }: { leave: Leave | null; onClose: () 
     ? [
         ['Applicant', name(l.user)],
         ['Type', leaveType(l.leave_type)],
-        ['Period', fmtRange(l.start_date, l.end_date)],
+        ['Period', fmtLeaveDays(l)],
         ['Days', String(l.total_days ?? '—')],
         ['Applied', fmtDay(l.created_at)],
         ...(l.status !== 'pending'
@@ -286,10 +288,10 @@ function LeaveTab({ items, loading, meId }: { items: Leave[]; loading: boolean; 
                 </StatusPill>
               </div>
               <p className="m-0 text-[14.5px] font-semibold lg:hidden">
-                {fmtRange(l.start_date, l.end_date)} · {days(l.total_days)}
+                {fmtLeaveDays(l)} · {days(l.total_days)}
               </p>
               <div className="hidden flex-wrap gap-x-6 gap-y-2 rounded-[18px] bg-surface-2 px-4 py-3.5 lg:flex">
-                <Fact k="Period" v={fmtRange(l.start_date, l.end_date)} />
+                <Fact k="Period" v={fmtLeaveDays(l)} />
                 <Fact k="Days" v={String(l.total_days ?? '—')} />
                 <Fact k="Applied" v={fmtDay(l.created_at)} />
               </div>
@@ -325,7 +327,7 @@ function LeaveTab({ items, loading, meId }: { items: Leave[]; loading: boolean; 
                 </span>
                 <span className="truncate text-[12.5px] text-ink-3">
                   <span className="lg:hidden">
-                    {fmtRange(l.start_date, l.end_date)} · {days(l.total_days)}
+                    {fmtLeaveDays(l)} · {days(l.total_days)}
                   </span>
                   <span className="hidden lg:inline">{l.user?.email}</span>
                 </span>
@@ -333,7 +335,7 @@ function LeaveTab({ items, loading, meId }: { items: Leave[]; loading: boolean; 
             </span>
             <span className="hidden flex-[1_1_130px] text-sm font-semibold lg:inline">{leaveType(l.leave_type)}</span>
             <span className="hidden flex-[1.5_1_180px] flex-col gap-px text-sm lg:flex">
-              <span className="font-semibold">{fmtRange(l.start_date, l.end_date)}</span>
+              <span className="font-semibold">{fmtLeaveDays(l)}</span>
               <span className="text-[12.5px] text-ink-3">
                 {days(l.total_days)} · applied {fmtDay(l.created_at)}
               </span>
@@ -358,7 +360,7 @@ function LeaveTab({ items, loading, meId }: { items: Leave[]; loading: boolean; 
           <>
             <SheetTitle>Reject {name(rejecting.user)}’s leave?</SheetTitle>
             <SheetDescription>
-              {leaveType(rejecting.leave_type)} · {fmtRange(rejecting.start_date, rejecting.end_date)}
+              {leaveType(rejecting.leave_type)} · {fmtLeaveDays(rejecting)}
             </SheetDescription>
             <label className="flex flex-col gap-1.5">
               <span className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-ink-3">Comment (optional)</span>
