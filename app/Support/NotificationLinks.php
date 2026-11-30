@@ -42,6 +42,13 @@ class NotificationLinks
                 return $reviewer ? '/dashboard/clients' : '/dashboard';
             case 'review_link':
                 return '/dashboard/review-links';
+            // Chat messages open the conversation in Inbox.
+            case 'chat_direct':
+                return $referenceId ? "/dashboard/messages?c=u{$referenceId}" : '/dashboard/messages';
+            case 'chat_project':
+                return $referenceId ? "/dashboard/messages?c=p{$referenceId}" : '/dashboard/messages';
+            case 'chat_general':
+                return '/dashboard/messages?c=general';
             case 'memo':
                 return '/dashboard/messages?tab=memos';
             case 'booking':

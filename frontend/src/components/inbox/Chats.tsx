@@ -15,10 +15,13 @@ import { errorText } from '@/lib/tasks';
 import type { ChatMessage } from '@/lib/projects';
 import { inboxApi, type ConvKey, type InboxData, type Preview } from '@/lib/inbox';
 import { forwardContent, parseMessage, plainText, replyContent } from '@/lib/messages';
+import { useUploads } from '@/lib/attachments';
+import { AttachButton, AttachmentList, PendingFiles } from '@/components/chat/Attachments';
 
-// Chats tab of Inbox: conversation list (channels, project chats, direct
-// messages) and the open conversation. No live updates on this server, so
-// the open conversation polls every 5 seconds.
+// Chats tab of Inbox: conversation list (the general channel, project chats
+// and direct messages in one list, newest message first, like WhatsApp) and
+// the open conversation. No live updates on this server, so the open
+// conversation polls every 5 seconds.
 
 type Member = { id: number; first_name: string; last_name: string; role: string };
 
@@ -45,7 +48,18 @@ function stamp(at?: string) {
   return format(d, 'MMM d');
 }
 
-/** Conversations grouped as on the artboard; people never messaged come last. */
+/** A message's text for one-line summaries; a file-only message gives its file name. */
+function summary(m: ChatMessage): string {
+  const text = plainText(m.content);
+  if (text || !m.attachments?.length) return text;
+  return m.attachments.length === 1 ? `📎 ${m.attachments[0].name}` : `📎 ${m.attachments.length} files`;
+}
+
+/**
+ * Every chat with messages in one list, most recent first (like WhatsApp).
+ * Chats with no messages yet (people never messaged, quiet projects) follow
+ * under "Start a new chat".
+ */
 export function useConversations(user: User) {
   const inbox = useQuery({ queryKey: ['inbox'], queryFn: inboxApi.summary, refetchInterval: 15_000 });
   const users = useQuery<Member[]>({ queryKey: ['users'], queryFn: () => usersApi.list().then((r) => r.data) });
@@ -80,12 +94,16 @@ export function useConversations(user: User) {
       .sort((a, b) => fullName(a).localeCompare(fullName(b)))
       .map((u): Conv => ({ key: `u${u.id}`, title: fullName(u), meta: roleLabel(u.role), ini: initials(fullName(u)), square: false, tone: tone(), preview: null, unread: 0 }));
 
+    const all = [general, ...projects, ...talked];
+    const at = (c: Conv) => (c.preview?.at ? new Date(c.preview.at).getTime() : 0);
+    const recent = all.filter(at).sort((a, b) => at(b) - at(a));
+    const quiet = [...all.filter((c) => !at(c)), ...others];
+
     return {
       loading: inbox.isLoading,
       sections: [
-        { label: 'Channels', items: [general] },
-        { label: 'Project chats', items: projects },
-        { label: 'Direct messages', items: [...talked, ...others] },
+        { label: '', items: recent },
+        { label: 'Start a new chat', items: quiet },
       ],
       byKey: new Map([general, ...projects, ...talked, ...others].map((c) => [c.key, c])),
     };
@@ -117,8 +135,8 @@ export function ConversationList({
       </label>
       <div className={cn('flex flex-col gap-3.5', !mobile && 'min-h-0 overflow-y-auto')}>
         {shown.map((s) => (
-          <section key={s.label} className="flex flex-col gap-0.5 lg:gap-1">
-            <h2 className="m-0 mx-1.5 my-1 text-xs font-semibold uppercase tracking-[0.07em] text-ink-3 lg:mx-0 lg:my-0 lg:px-3 lg:py-1">{s.label}</h2>
+          <section key={s.label || 'chats'} aria-label={s.label || 'Chats'} className="flex flex-col gap-0.5 lg:gap-1">
+            {s.label && <h2 className="m-0 mx-1.5 my-1 text-xs font-semibold uppercase tracking-[0.07em] text-ink-3 lg:mx-0 lg:my-0 lg:px-3 lg:py-1">{s.label}</h2>}
             <div className={cn('flex flex-col', mobile && 'overflow-hidden rounded-card bg-surface')}>
               {s.items.map((c) => {
                 const on = !mobile && c.key === current;
@@ -173,7 +191,7 @@ export function Conversation({ conv, user, onBack }: { conv: Conv; user: User; o
     qc.invalidateQueries({ queryKey: ['inbox'] });
   };
   const send = useMutation({
-    mutationFn: (text: string) => inboxApi.send(conv.key, text),
+    mutationFn: ({ text, files }: { text: string; files: string[] }) => inboxApi.send(conv.key, text, files.length ? files : undefined),
     onSuccess: refresh,
     onError: (err) => toast.error(errorText(err, 'Message not sent.')),
   });
@@ -216,13 +234,16 @@ export function Conversation({ conv, user, onBack }: { conv: Conv; user: User; o
   const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
   const [deleting, setDeleting] = useState<ChatMessage | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  const uploads = useUploads();
+  const canSend = (!!text.trim() || uploads.ready.length > 0) && !uploads.uploading && !send.isPending;
 
   const submit = () => {
+    if (!canSend) return;
     const body = text.trim();
-    if (!body || send.isPending) return;
-    send.mutate(replyTo ? replyContent(replyTo.name, replyTo.content, body) : body);
+    send.mutate({ text: replyTo ? replyContent(replyTo.name, replyTo.content, body) : body, files: uploads.ready.map((a) => a.id) });
     setText('');
     setReplyTo(null);
+    uploads.clear();
   };
 
   const lead = user.role === 'operations_manager' || user.role === 'team_lead';
@@ -318,7 +339,7 @@ export function Conversation({ conv, user, onBack }: { conv: Conv; user: User; o
             <span className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-ink-3">
               Pinned{pinned.length > 1 ? ` · ${(pinIndex % pinned.length) + 1} of ${pinned.length}` : ''}
             </span>
-            <span className="truncate text-sm">{plainText(shownPin.content)}</span>
+            <span className="truncate text-sm">{summary(shownPin)}</span>
           </span>
         </button>
       )}
@@ -350,6 +371,7 @@ export function Conversation({ conv, user, onBack }: { conv: Conv; user: User; o
         }}
         className="mx-2.5 flex shrink-0 flex-col gap-2 border-t border-line bg-surface px-2.5 pt-2.5 pb-[max(30px,env(safe-area-inset-bottom))] lg:m-0 lg:px-[18px] lg:py-4"
       >
+        <PendingFiles files={uploads.files} onRemove={uploads.remove} />
         {replyTo && (
           <div className="flex items-start gap-2 rounded-2xl border-l-4 border-yellow bg-stone py-2 pr-2 pl-3">
             <span className="flex min-w-0 flex-1 flex-col">
@@ -362,6 +384,7 @@ export function Conversation({ conv, user, onBack }: { conv: Conv; user: User; o
           </div>
         )}
         <div className="flex items-end gap-2 lg:gap-2.5">
+          <AttachButton onFiles={uploads.add} className="size-[46px] bg-stone lg:size-12" />
           <label className="flex min-h-[46px] flex-1 items-center rounded-[23px] bg-stone px-4 py-2 focus-within:ring-2 focus-within:ring-ink lg:min-h-12 lg:px-[18px]">
             <textarea
               ref={box}
@@ -370,6 +393,13 @@ export function Conversation({ conv, user, onBack }: { conv: Conv; user: User; o
               placeholder={`Message ${conv.square ? (conv.key === 'general' ? 'everyone' : conv.title) : conv.title.split(' ')[0]}`}
               value={text}
               onChange={(e) => setText(e.target.value)}
+              // Pasting a screenshot attaches it.
+              onPaste={(e) => {
+                if (e.clipboardData.files.length) {
+                  e.preventDefault();
+                  uploads.add(e.clipboardData.files);
+                }
+              }}
               onKeyDown={(e) => {
                 // Desktop: Enter sends, Shift+Enter adds a line. Phones: Enter adds a line.
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia('(pointer: fine)').matches) {
@@ -380,7 +410,7 @@ export function Conversation({ conv, user, onBack }: { conv: Conv; user: User; o
               className="max-h-32 min-w-0 flex-1 resize-none border-0 bg-transparent font-ui text-[15px] leading-normal text-ink outline-none [field-sizing:content]"
             />
           </label>
-          <button type="submit" aria-label="Send" disabled={!text.trim() || send.isPending} className="flex size-[46px] shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-yellow text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink disabled:opacity-50 lg:size-12">
+          <button type="submit" aria-label="Send" disabled={!canSend} className="flex size-[46px] shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-yellow text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink disabled:opacity-50 lg:size-12">
             <SendHorizontal className="size-[18px]" aria-hidden="true" />
           </button>
         </div>
@@ -391,7 +421,7 @@ export function Conversation({ conv, user, onBack }: { conv: Conv; user: User; o
         {acting && (
           <>
             <SheetTitle>{senderName(acting)}</SheetTitle>
-            <SheetDescription className="line-clamp-2">{plainText(acting.content)}</SheetDescription>
+            <SheetDescription className="line-clamp-2">{summary(acting)}</SheetDescription>
             <div className="flex flex-col">
               {[
                 { label: 'Reply', icon: Reply, run: () => startReply(acting) },
@@ -446,7 +476,11 @@ function ForwardSheet({ message, user, onClose }: { message: ChatMessage | null;
   const { sections } = useConversations(user);
   const [q, setQ] = useState('');
   const forward = useMutation({
-    mutationFn: (to: Conv) => inboxApi.send(to.key, forwardContent(message!.content)),
+    mutationFn: (to: Conv) => {
+      // Files go along; a file-only message still shows as forwarded.
+      const files = (message!.attachments ?? []).map((a) => a.id);
+      return inboxApi.send(to.key, forwardContent(message!.content), files.length ? files : undefined);
+    },
     onSuccess: (_, to) => {
       qc.invalidateQueries({ queryKey: ['conversation', to.key] });
       qc.invalidateQueries({ queryKey: ['inbox'] });
@@ -578,6 +612,7 @@ function Bubble({ m, mine, onAct, onQuote, highlighted }: { m: ChatMessage; mine
         )}
       >
         {m.is_pinned && <Pin className={cn('mr-1 mb-0.5 inline size-3', mine ? 'text-yellow' : 'text-ink-3')} aria-label="Pinned" />}
+        <AttachmentList items={m.attachments} dark={mine} className={cn('-mx-[9px] -mt-[5px] whitespace-normal', plainText(m.content) || isReply ? 'mb-1.5' : '-mb-[5px]')} />
         <MessageText content={m.content} mine={mine} onQuote={isReply ? () => onQuote(m) : undefined} />
       </span>
       <button

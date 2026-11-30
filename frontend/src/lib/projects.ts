@@ -1,4 +1,5 @@
 import { differenceInCalendarDays, format } from 'date-fns';
+import type { Attachment } from '@/lib/attachments';
 import api, { messagesApi, projectsApi } from '@/lib/api';
 import type { Deliverable, Project, ProjectCategory, ProjectPlan, Resource } from '@/types';
 import type { StatusTone } from '@/components/wc';
@@ -14,6 +15,7 @@ export type ChatMessage = {
   id: number;
   content: string;
   is_pinned?: boolean;
+  attachments?: Attachment[] | null;
   sender_id?: number;
   sender?: { id?: number; first_name: string; last_name: string };
   created_at: string;
@@ -98,7 +100,7 @@ export const projectApi = {
   list: () => projectsApi.list().then((r) => r.data as Project[]),
   get: (id: number) => projectsApi.get(id).then((r) => r.data as ProjectFull),
   messages: (id: number) => messagesApi.projectMessages(id).then((r) => r.data as ChatMessage[]),
-  send: (id: number, content: string) => messagesApi.sendProjectMessage(id, content),
+  send: (id: number, content: string, attachments?: string[]) => messagesApi.sendProjectMessage(id, content, attachments),
   setDeliverableStatus: (projectId: number, planId: number, id: number, status: string) =>
     api.put(`/projects/${projectId}/plans/${planId}/deliverables/${id}`, { status }),
 };

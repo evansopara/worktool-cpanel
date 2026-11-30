@@ -213,7 +213,7 @@ export function ProjectDetail({
               </div>
               {chat.messages.length === 0 && <p className="m-0 text-sm text-ink-3">No messages yet.</p>}
               <ChatMessages messages={chat.messages.slice(-4)} meId={user.id} compact />
-              <ChatInput onSend={(t) => chat.send.mutate(t)} busy={chat.send.isPending} />
+              <ChatInput onSend={(text, files) => chat.send.mutate({ text, files })} busy={chat.send.isPending} />
             </section>
             <nav aria-label="Project shortcuts" className="grid grid-cols-3 gap-2.5">
               {[

@@ -4,9 +4,11 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDistanceToNow } from 'date-fns';
-import { ArrowLeft, Plus, Search } from 'lucide-react';
+import { ArrowLeft, Plus, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { notesApi, sopsApi } from '@/lib/api';
+import { notesApi, sopsApi, uploadsApi } from '@/lib/api';
+import { type Attachment, MAX_FILE_MB } from '@/lib/attachments';
+import { AttachButton, AttachmentList } from '@/components/chat/Attachments';
 import { cn } from '@/lib/utils';
 import { Button, Sheet, SheetActions, SheetDescription, SheetTitle } from '@/components/wc';
 import { PageBody } from '@/components/shell/PageHeader';
@@ -15,7 +17,7 @@ import { errorText } from '@/lib/tasks';
 // Library (Knowledge / MLibrary artboards): SOPs and personal notes.
 
 type Segment = { id: number; title: string; content: string; order_index?: number | null };
-type Sop = { id: number; title: string; description?: string | null; category?: string | null; segments?: Segment[]; updated_at?: string };
+type Sop = { id: number; title: string; description?: string | null; category?: string | null; segments?: Segment[]; attachments?: Attachment[] | null; updated_at?: string };
 type Note = { id: number; title: string; content?: string | null; color?: string | null; todo_items?: unknown[] | null; updated_at: string };
 
 // Notes keep the colour values the old Notes page stored, shown in the new palette.
@@ -98,6 +100,7 @@ export function LibraryScreen() {
               {s.description && <span className="line-clamp-2 text-sm text-ink-2">{s.description}</span>}
               <span className="mt-auto pt-1 text-[13px] font-semibold text-ink-3">
                 {s.segments?.length ?? 0} section{s.segments?.length === 1 ? '' : 's'}
+                {!!s.attachments?.length && ` · ${s.attachments.length} file${s.attachments.length === 1 ? '' : 's'}`}
               </span>
             </button>
           ))}
@@ -202,6 +205,7 @@ function SopBody({ id, onClose, onEdit }: { id: number; onClose: () => void; onE
           </li>
         ))}
       </ol>
+      <SopFiles sop={s} onChange={refresh} />
       <div className="flex flex-col gap-2 rounded-[18px] border-[1.5px] border-dashed border-handle p-3">
         <span className={label}>Add a section</span>
         <input placeholder="Section title" value={adding.title} onChange={(e) => setAdding({ ...adding, title: e.target.value })} className={field} />
@@ -219,6 +223,67 @@ function SopBody({ id, onClose, onEdit }: { id: number; onClose: () => void; onE
         </Button>
       </div>
     </>
+  );
+}
+
+/** The SOP's files: templates, checklists, examples. */
+function SopFiles({ sop, onChange }: { sop: Sop; onChange: () => void }) {
+  const files = sop.attachments ?? [];
+  const [busy, setBusy] = useState(false);
+  const save = (list: Attachment[]) => sopsApi.update(sop.id, { attachments: list.map((a) => a.id) });
+
+  const add = async (picked: FileList) => {
+    const list = Array.from(picked);
+    const tooBig = list.filter((f) => f.size > MAX_FILE_MB * 1024 * 1024);
+    if (tooBig.length) toast.error(`${tooBig.map((f) => f.name).join(', ')}: files can be up to ${MAX_FILE_MB} MB.`);
+    const ok = list.filter((f) => !tooBig.includes(f));
+    if (!ok.length) return;
+    setBusy(true);
+    try {
+      const uploaded = await Promise.all(ok.map((f) => uploadsApi.upload(f).then((r) => r.data as Attachment)));
+      await save([...files, ...uploaded]);
+      toast.success(uploaded.length === 1 ? 'File added' : `${uploaded.length} files added`);
+      onChange();
+    } catch (err) {
+      toast.error(errorText(err, 'Could not add the file.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = useMutation({
+    mutationFn: (a: Attachment) => save(files.filter((x) => x.id !== a.id)),
+    onSuccess: onChange,
+    onError: (err) => toast.error(errorText(err, 'Could not remove the file.')),
+  });
+
+  return (
+    <section aria-label="Files" className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-3">
+        <span className={label}>Files</span>
+        <span className="flex items-center gap-1 text-[13px] font-semibold text-ink-2">
+          {busy ? 'Uploading…' : `Up to ${MAX_FILE_MB} MB each`}
+          <AttachButton onFiles={add} disabled={busy} className="size-9 bg-surface-2" />
+        </span>
+      </div>
+      {files.length === 0 && <p className="m-0 rounded-2xl bg-surface-2 p-4 text-sm text-ink-3">No files yet. Attach templates, checklists or examples.</p>}
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        {files.map((a) => (
+          <li key={a.id} className="flex items-center gap-2 rounded-[18px] bg-surface-2 p-1.5">
+            <AttachmentList items={[a]} className="min-w-0 flex-1" />
+            <button
+              type="button"
+              aria-label={`Remove ${a.name}`}
+              title="Remove file"
+              disabled={remove.isPending}
+              onClick={() => remove.mutate(a)}
+              className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-missed outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ink disabled:opacity-40"
+            >
+              <Trash2 className="size-4" aria-hidden="true" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

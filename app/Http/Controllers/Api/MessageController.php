@@ -8,7 +8,9 @@ use App\Models\DirectMessage;
 use App\Models\GeneralChannelMessage;
 use App\Models\MessageReadReceipt;
 use App\Models\Project;
+use App\Models\Upload;
 use App\Models\User;
+use App\Services\ChatNotifications;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 
@@ -20,6 +22,26 @@ class MessageController extends Controller
         return Project::visibleTo($request->user())->findOrFail($projectId);
     }
 
+    /**
+     * Text and/or attachments (upload ids) for a new message. Needs at least
+     * one; attachments are only saved when there are some, so sending text
+     * works before the database update adds the column.
+     */
+    private function body(Request $request): array
+    {
+        $data = $request->validate([
+            'content' => 'nullable|string|max:20000',
+            'attachments' => 'nullable|array|max:10',
+            'attachments.*' => 'string',
+        ]);
+        $files = Upload::attachments($data['attachments'] ?? []);
+        $content = trim((string) ($data['content'] ?? ''));
+        if ($content === '' && !$files) {
+            abort(response()->json(['message' => 'Write a message or attach a file.', 'errors' => ['content' => ['Write a message or attach a file.']]], 422));
+        }
+        return $files ? ['content' => $content, 'attachments' => $files] : ['content' => $content];
+    }
+
     private static function isLead(User $user): bool
     {
         return in_array($user->role, ['operations_manager', 'team_lead'], true);
@@ -29,6 +51,7 @@ class MessageController extends Controller
     public function projectMessages(Request $request, $projectId)
     {
         $this->requireProject($request, $projectId);
+        ChatNotifications::markRead($request->user()->id, 'chat_project', (int) $projectId);
         $messages = ProjectMessage::with('sender')
             ->where('project_id', $projectId)
             ->orderBy('created_at', 'asc')
@@ -39,20 +62,17 @@ class MessageController extends Controller
 
     public function sendProjectMessage(Request $request, $projectId)
     {
-        $this->requireProject($request, $projectId);
-        $data = $request->validate([
-            'content' => 'required|string',
-            'parent_id' => 'nullable|integer|exists:project_messages,id',
-        ]);
+        $project = $this->requireProject($request, $projectId);
 
-        $message = ProjectMessage::create([
-            'project_id' => $projectId,
+        // (parent_id was never saved: replies are quoted in the text.)
+        $message = ProjectMessage::create($this->body($request) + [
+            'project_id' => $project->id,
             'sender_id' => $request->user()->id,
-            'content' => $data['content'],
-            'parent_id' => $data['parent_id'] ?? null,
         ]);
+        $message->load('sender');
+        ChatNotifications::project($message, $project);
 
-        return response()->json($message->load('sender'), 201);
+        return response()->json($message, 201);
     }
 
     public function updateProjectMessage(Request $request, ProjectMessage $message)
@@ -90,6 +110,7 @@ class MessageController extends Controller
             ->orderBy('created_at', 'asc')
             ->get();
 
+        ChatNotifications::markRead($authId, 'chat_direct', (int) $userId);
         // Mark received messages as read
         DirectMessage::where('sender_id', $userId)
             ->where('receiver_id', $authId)
@@ -101,21 +122,23 @@ class MessageController extends Controller
 
     public function sendDirectMessage(Request $request, $userId)
     {
-        $data = $request->validate(['content' => 'required|string']);
+        $receiver = User::findOrFail($userId);
 
-        $message = DirectMessage::create([
+        $message = DirectMessage::create($this->body($request) + [
             'sender_id' => $request->user()->id,
-            'receiver_id' => $userId,
-            'content' => $data['content'],
+            'receiver_id' => $receiver->id,
             'read' => false,
         ]);
+        $message->load(['sender', 'receiver']);
+        ChatNotifications::direct($message);
 
-        return response()->json($message->load(['sender', 'receiver']), 201);
+        return response()->json($message, 201);
     }
 
     // General channel
     public function generalMessages(Request $request)
     {
+        ChatNotifications::markRead($request->user()->id, 'chat_general');
         // The newest 100, oldest first. (Taking the first 100 by date showed
         // the channel's oldest messages and hid everything newer.)
         $messages = GeneralChannelMessage::with('sender')
@@ -131,14 +154,13 @@ class MessageController extends Controller
 
     public function sendGeneralMessage(Request $request)
     {
-        $data = $request->validate(['content' => 'required|string']);
-
-        $message = GeneralChannelMessage::create([
+        $message = GeneralChannelMessage::create($this->body($request) + [
             'sender_id' => $request->user()->id,
-            'content' => $data['content'],
         ]);
+        $message->load('sender');
+        ChatNotifications::general($message);
 
-        return response()->json($message->load('sender'), 201);
+        return response()->json($message, 201);
     }
 
     /** Delete your own direct message (for both people). */
@@ -228,8 +250,9 @@ class MessageController extends Controller
     public function inbox(Request $request)
     {
         $user = $request->user();
+        // A message with files previews as "📎 name · text".
         $preview = fn ($m) => $m ? [
-            'content' => $m->content,
+            'content' => empty($m->attachments) ? $m->content : ChatNotifications::preview($m->content, $m->attachments),
             'sender' => $m->sender ? trim("{$m->sender->first_name} {$m->sender->last_name}") : null,
             'mine' => $m->sender_id === $user->id,
             'at' => $m->created_at?->toIso8601String(),

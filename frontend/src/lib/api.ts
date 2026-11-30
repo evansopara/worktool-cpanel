@@ -102,20 +102,33 @@ export const deadlineApi = {
 // Messages
 export const messagesApi = {
   projectMessages: (projectId: number) => api.get(`/projects/${projectId}/messages`),
-  sendProjectMessage: (projectId: number, content: string, parentId?: number) =>
-    api.post(`/projects/${projectId}/messages`, { content, parent_id: parentId }),
+  sendProjectMessage: (projectId: number, content: string, attachments?: string[]) =>
+    api.post(`/projects/${projectId}/messages`, { content, attachments }),
   updateProjectMessage: (id: number, content: string) => api.put(`/messages/project/${id}`, { content }),
   deleteProjectMessage: (id: number) => api.delete(`/messages/project/${id}`),
   inbox: () => api.get('/messages/inbox'),
   conversations: () => api.get('/messages/conversations'),
   directMessages: (userId: number) => api.get(`/messages/direct/${userId}`),
-  sendDirect: (userId: number, content: string) => api.post(`/messages/direct/${userId}`, { content }),
+  sendDirect: (userId: number, content: string, attachments?: string[]) => api.post(`/messages/direct/${userId}`, { content, attachments }),
   generalMessages: () => api.get('/messages/general'),
-  sendGeneral: (content: string) => api.post('/messages/general', { content }),
+  sendGeneral: (content: string, attachments?: string[]) => api.post('/messages/general', { content, attachments }),
   reactGeneral: (id: number, emoji: string) => api.post(`/messages/general/${id}/react`, { emoji }),
   deleteDirect: (id: number) => api.delete(`/messages/direct/${id}`),
   deleteGeneral: (id: number) => api.delete(`/messages/general/${id}`),
   pin: (type: 'direct' | 'project' | 'general', id: number, pinned: boolean) => api.post(`/messages/${type}/${id}/pin`, { pinned }),
+};
+
+// Attachments (chat messages and SOPs): upload first, then send the ids.
+export const uploadsApi = {
+  upload: (file: File, onProgress?: (fraction: number) => void) => {
+    const body = new FormData();
+    body.append('file', file);
+    // Content-Type left out so the browser adds the multipart boundary.
+    return api.post('/uploads', body, {
+      headers: { 'Content-Type': undefined },
+      onUploadProgress: (e) => onProgress?.(e.total ? e.loaded / e.total : 0),
+    });
+  },
 };
 
 // Notifications

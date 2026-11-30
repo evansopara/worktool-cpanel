@@ -10,6 +10,9 @@ import { initials } from '@/components/wc';
 import { errorText } from '@/lib/tasks';
 import { projectApi, type ChatMessage } from '@/lib/projects';
 import { MessageText } from '@/components/inbox/Chats';
+import { AttachButton, AttachmentList, PendingFiles } from '@/components/chat/Attachments';
+import { useUploads } from '@/lib/attachments';
+import { plainText } from '@/lib/messages';
 
 // Project team chat: the preview on Overview (last few messages) and the
 // full Team chat tab. No live updates on this server, so it polls.
@@ -18,7 +21,7 @@ export function useProjectChat(projectId: number) {
   const qc = useQueryClient();
   const messages = useQuery({ queryKey: ['project-messages', projectId], queryFn: () => projectApi.messages(projectId), refetchInterval: 15_000 });
   const send = useMutation({
-    mutationFn: (content: string) => projectApi.send(projectId, content),
+    mutationFn: ({ text, files }: { text: string; files: string[] }) => projectApi.send(projectId, text, files.length ? files : undefined),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['project-messages', projectId] }),
     onError: (err) => toast.error(errorText(err, 'Message not sent.')),
   });
@@ -59,6 +62,7 @@ export function ChatMessages({ messages, meId, compact }: { messages: ChatMessag
                 )}
               >
                 {/* Light bubbles here (yellow / grey), so the quote uses the light style. */}
+                <AttachmentList items={m.attachments} className={cn('-mx-[7px] -mt-[3px] whitespace-normal', plainText(m.content) ? 'mb-1.5' : '-mb-[3px]')} />
                 <MessageText content={m.content} mine={false} />
               </span>
             </div>
@@ -69,33 +73,46 @@ export function ChatMessages({ messages, meId, compact }: { messages: ChatMessag
   );
 }
 
-export function ChatInput({ onSend, busy }: { onSend: (text: string) => void; busy: boolean }) {
+export function ChatInput({ onSend, busy }: { onSend: (text: string, files: string[]) => void; busy: boolean }) {
   const [text, setText] = useState('');
+  const uploads = useUploads();
+  const canSend = (!!text.trim() || uploads.ready.length > 0) && !uploads.uploading && !busy;
   const submit = () => {
-    if (!text.trim() || busy) return;
-    onSend(text.trim());
+    if (!canSend) return;
+    onSend(text.trim(), uploads.ready.map((a) => a.id));
     setText('');
+    uploads.clear();
   };
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        submit();
-      }}
-      className="flex h-12 items-center gap-2 rounded-full bg-stone pr-1.5 pl-[18px] focus-within:ring-2 focus-within:ring-ink"
-    >
-      <input
-        type="text"
-        aria-label="Message the team"
-        placeholder="Message the team"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        className="min-w-0 flex-1 border-0 bg-transparent font-ui text-[14.5px] text-ink outline-none"
-      />
-      <button type="submit" aria-label="Send" disabled={!text.trim() || busy} className="flex size-[38px] shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-ink text-yellow outline-none focus-visible:ring-2 focus-visible:ring-yellow disabled:opacity-40">
-        <SendHorizontal className="size-4" aria-hidden="true" />
-      </button>
-    </form>
+    <div className="flex flex-col gap-2">
+      <PendingFiles files={uploads.files} onRemove={uploads.remove} />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+        className="flex h-12 items-center gap-1 rounded-full bg-stone pr-1.5 pl-1 focus-within:ring-2 focus-within:ring-ink"
+      >
+        <AttachButton onFiles={uploads.add} className="size-[38px]" />
+        <input
+          type="text"
+          aria-label="Message the team"
+          placeholder="Message the team"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            if (e.clipboardData.files.length) {
+              e.preventDefault();
+              uploads.add(e.clipboardData.files);
+            }
+          }}
+          className="min-w-0 flex-1 border-0 bg-transparent font-ui text-[14.5px] text-ink outline-none"
+        />
+        <button type="submit" aria-label="Send" disabled={!canSend} className="flex size-[38px] shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-ink text-yellow outline-none focus-visible:ring-2 focus-visible:ring-yellow disabled:opacity-40">
+          <SendHorizontal className="size-4" aria-hidden="true" />
+        </button>
+      </form>
+    </div>
   );
 }
 
@@ -121,7 +138,7 @@ export function ProjectChatPanel({ projectId, meId, members }: { projectId: numb
         <ChatMessages messages={messages} meId={meId} />
         <div ref={end} />
       </div>
-      <ChatInput onSend={(t) => send.mutate(t)} busy={send.isPending} />
+      <ChatInput onSend={(text, files) => send.mutate({ text, files })} busy={send.isPending} />
     </section>
   );
 }

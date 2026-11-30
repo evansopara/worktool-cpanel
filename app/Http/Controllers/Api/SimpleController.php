@@ -15,6 +15,7 @@ use App\Models\IssueReport;
 use App\Models\ReviewLink;
 use App\Models\Note;
 use App\Models\ClientSentiment;
+use App\Models\Upload;
 use App\Models\User;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
@@ -632,12 +633,19 @@ class SimpleController extends Controller
     public function sopUpdate(Request $request, Sop $sop)
     {
         $this->authorizeSopWrite($request);
-        $sop->update($request->validate([
+        $data = $request->validate([
             'title' => 'sometimes|string',
             'description' => 'nullable|string',
             'category' => 'nullable|string',
             'status' => 'nullable|string',
-        ]));
+            // The SOP's files: the full list of upload ids (add or remove = send the new list).
+            'attachments' => 'sometimes|array|max:20',
+            'attachments.*' => 'string',
+        ]);
+        if (array_key_exists('attachments', $data)) {
+            $data['attachments'] = Upload::attachments($data['attachments']) ?: null;
+        }
+        $sop->update($data);
         return response()->json($sop);
     }
 

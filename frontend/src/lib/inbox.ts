@@ -28,10 +28,10 @@ export const inboxApi = {
     const id = Number(c.slice(1));
     return (c[0] === 'p' ? messagesApi.projectMessages(id) : messagesApi.directMessages(id)).then((r) => r.data);
   },
-  send: (c: ConvKey, content: string) => {
-    if (c === 'general') return messagesApi.sendGeneral(content);
+  send: (c: ConvKey, content: string, attachments?: string[]) => {
+    if (c === 'general') return messagesApi.sendGeneral(content, attachments);
     const id = Number(c.slice(1));
-    return c[0] === 'p' ? messagesApi.sendProjectMessage(id, content) : messagesApi.sendDirect(id, content);
+    return c[0] === 'p' ? messagesApi.sendProjectMessage(id, content, attachments) : messagesApi.sendDirect(id, content, attachments);
   },
   remove: (c: ConvKey, messageId: number) =>
     c === 'general' ? messagesApi.deleteGeneral(messageId) : c[0] === 'p' ? messagesApi.deleteProjectMessage(messageId) : messagesApi.deleteDirect(messageId),

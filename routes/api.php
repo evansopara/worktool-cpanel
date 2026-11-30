@@ -14,11 +14,14 @@ use App\Http\Controllers\Api\PushSubscriptionController;
 use App\Http\Controllers\Api\MemoController;
 use App\Http\Controllers\Api\SimpleController;
 use App\Http\Controllers\Api\PerformanceController;
+use App\Http\Controllers\Api\UploadController;
 
 // Public routes
 Route::post('/auth/login', [AuthController::class, 'login']);
 Route::post('/auth/setup-password', [AuthController::class, 'setupPassword']);
 Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword']);
+// Attachments: links and <img> can't send the login token; the random uuid keeps them private.
+Route::get('/files/{uuid}',[UploadController::class, 'show'])->whereUuid('uuid');
 
 // Protected routes
 Route::middleware('auth:sanctum')->group(function () {
@@ -117,6 +120,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/projects/{projectId}/messages', [MessageController::class, 'sendProjectMessage']);
     Route::put('/messages/project/{message}', [MessageController::class, 'updateProjectMessage']);
     Route::delete('/messages/project/{message}', [MessageController::class, 'deleteProjectMessage']);
+
+    // Attachments (chat messages and SOPs)
+    Route::post('/uploads', [UploadController::class, 'store']);
 
     // Messages - Direct
     Route::get('/messages/inbox', [MessageController::class, 'inbox']);
