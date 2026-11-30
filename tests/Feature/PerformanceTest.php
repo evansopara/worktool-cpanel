@@ -230,6 +230,22 @@ class PerformanceTest extends TestCase
         $this->assertSame('completed', $res->json('me.lift'));
     }
 
+    public function test_no_tasks_scores_zero_for_completed_tasks_not_full_marks(): void
+    {
+        // Victor has no tasks but answered every check: attendance's 20 only.
+        $this->fireAt();
+        Carbon::setTestNow(Carbon::parse('2026-10-26 14:20:00'));
+        AttendanceCheck::where('user_id', $this->staff->id)->update(['status' => 'answered', 'responded_at' => now()]);
+        Carbon::setTestNow(Carbon::parse('2026-10-27 09:00:00'));
+
+        Sanctum::actingAs($this->ops);
+        $victor = collect($this->getJson('/api/performance/leaderboard?board=staff&from=2026-10-26&to=2026-11-01')->json('rows'))->firstWhere('user.id', $this->staff->id);
+        $this->assertSame(0, $victor['tasks']);
+        $this->assertNull($victor['measures']['completed']['value']);
+        $this->assertSame(100, $victor['measures']['attendance']['value']);
+        $this->assertSame(20, $victor['score']);
+    }
+
     public function test_approved_leave_days_are_excluded(): void
     {
         $this->task($this->onLeave, null);

@@ -196,6 +196,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 /** The one-line reason under each bar in "How the score is made". */
 export function measureReason(key: string, m: Measure, lift: boolean, lateDays: string[]): string {
+  if (key === 'completed' && !m.total) return 'No tasks assigned in this period, so this part scores 0';
   if (m.value === null) return 'No data in this period yet';
   switch (key) {
     case 'completed':

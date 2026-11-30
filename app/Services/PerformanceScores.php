@@ -225,13 +225,15 @@ class PerformanceScores
     /**
      * Tasks now in review or completed, out of the tasks assigned in the
      * period (due in it and past their deadline, or already submitted).
+     * No tasks scores 0 rather than being left out: otherwise attendance
+     * alone made up the score and someone with no work showed 100.
      */
     private function completed(Collection $tasks): array
     {
         $total = $tasks->count();
         $ok = $tasks->filter(fn (Task $t) => in_array($t->status, ['review', 'completed'], true))->count();
         $pct = $total ? (int) round($ok / $total * 100) : null;
-        return ['value' => $pct, 'score' => $pct, 'ok' => $ok, 'total' => $total];
+        return ['value' => $pct, 'score' => $pct ?? 0, 'ok' => $ok, 'total' => $total];
     }
 
     /** Logged time as a share of the estimate; the score falls either side of 100%. */
