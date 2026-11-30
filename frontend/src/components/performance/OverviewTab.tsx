@@ -140,7 +140,7 @@ export function OverviewTab({ url }: { url: PerfUrl }) {
         {d.people.length === 0 ? (
           <p className="m-0 py-6 text-center text-sm text-ink-3">No staff or interns yet.</p>
         ) : (
-          <BoardTable rows={d.people} board="staff" columns={['on_time', 'attendance', 'estimate']} sortable showTasks={false} onOpen={url.openPerson} />
+          <BoardTable rows={d.people} board="staff" columns={['completed', 'attendance']} sortable showTasks={false} onOpen={url.openPerson} />
         )}
       </section>
     </div>

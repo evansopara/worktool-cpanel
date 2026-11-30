@@ -154,6 +154,7 @@ export const ROLE_LABEL: Record<string, string> = {
 export const roleName = (role: string) => ROLE_LABEL[role] ?? role.replace(/_/g, ' ');
 
 export const MEASURE_LABEL: Record<string, string> = {
+  completed: 'Completed tasks',
   on_time: 'On-time delivery',
   first_time: 'First-time approval',
   estimate: 'Estimate accuracy',
@@ -167,9 +168,7 @@ export const MEASURE_LABEL: Record<string, string> = {
 /** Column headings for the board tables, in board order. */
 export const BOARD_COLUMNS: Record<Board, { key: string; label: string }[]> = {
   staff: [
-    { key: 'on_time', label: 'On time' },
-    { key: 'first_time', label: 'First-time OK' },
-    { key: 'estimate', label: 'Estimate' },
+    { key: 'completed', label: 'Completed' },
     { key: 'attendance', label: 'Attendance' },
   ],
   pm: [
@@ -190,7 +189,7 @@ export function measureText(key: string, m: Measure | undefined): string {
 export function scoreFormula(board: Board): string {
   return board === 'pm'
     ? 'Score = team on-time 35% · projects on schedule 20% · decision speed 20% · client rating 15% · estimate quality 10%'
-    : 'Score = on-time 40% · first-time approval 25% · estimate accuracy 15% · attendance 20%';
+    : 'Score = completed tasks 80% (in review or completed, out of tasks assigned) · attendance 20%';
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -199,6 +198,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export function measureReason(key: string, m: Measure, lift: boolean, lateDays: string[]): string {
   if (m.value === null) return 'No data in this period yet';
   switch (key) {
+    case 'completed':
+      return `${m.ok} of ${plural(m.total ?? 0, 'assigned task')} in review or completed`;
     case 'on_time':
     case 'team_on_time':
       return `${m.ok} of ${plural(m.total ?? 0, 'task')} submitted by the deadline`;

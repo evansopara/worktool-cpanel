@@ -33,7 +33,10 @@ export default function ReviewLinksPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<Status>('all');
+  // Until a tab is picked: Assigned reviews (Team Leads) opens on Pending,
+  // what still needs a decision; Send for review opens on All.
+  const [picked, setStatus] = useState<Status | null>(null);
+  const status: Status = picked ?? (user?.role === 'team_lead' ? 'pending' : 'all');
   const [sending, setSending] = useState(false);
   const [form, setForm] = useState(EMPTY);
   const [responding, setResponding] = useState<{ link: ReviewLink; status: 'approved' | 'not_approved' } | null>(null);

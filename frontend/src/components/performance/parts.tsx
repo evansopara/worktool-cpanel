@@ -240,7 +240,7 @@ export function BoardTable({
 
 /** Mobile list (MLeaderboard): rank, name, on-time line, score and movement. */
 export function BoardList({ rows, board, meId, onOpen }: { rows: BoardRow[]; board: Board; meId?: number; onOpen?: (id: number) => void }) {
-  const key = board === 'pm' ? 'team_on_time' : 'on_time';
+  const key = board === 'pm' ? 'team_on_time' : 'completed';
   return (
     <ol className="m-0 flex list-none flex-col overflow-hidden rounded-[24px] bg-surface p-0">
       {rows.map((r) => {
@@ -254,7 +254,7 @@ export function BoardList({ rows, board, meId, onOpen }: { rows: BoardRow[]; boa
                 <span className="truncate">{r.user.name}</span>
                 {r.user.id === meId && <YouTag />}
               </span>
-              <span className="truncate text-[13px] text-ink-3">{r.ranked ? `${measureText(key, m)} on time` : notRanked(r)}</span>
+              <span className="truncate text-[13px] text-ink-3">{r.ranked ? `${measureText(key, m)} ${board === 'pm' ? 'on time' : 'completed'}` : notRanked(r)}</span>
             </span>
             <span className="flex shrink-0 flex-col items-end">
               <span className="font-display text-[19px] font-bold">{r.score ?? '—'}</span>
@@ -354,6 +354,8 @@ function liftAdvice(key: string, row: BoardRow): string {
       const misses = [m.late ? `${m.late} late` : '', m.missed ? `${m.missed} missed` : ''].filter(Boolean).join(', ');
       return `answer every attendance check${misses ? ` (${misses} this period)` : ''}`;
     }
+    case 'completed':
+      return 'finish and submit every task you’re assigned';
     case 'on_time':
     case 'team_on_time':
       return 'submit every task by its deadline';

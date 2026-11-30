@@ -87,7 +87,10 @@ function Body({ d, url, manager }: { d: PersonData; url: PerfUrl; manager: boole
             <h2 id="h-made" className={cardTitle}>
               How the score is made
             </h2>
-            {Object.entries(row.measures).map(([key, m]) => {
+            {/* Only the measures that count towards the score. */}
+            {Object.entries(row.measures)
+              .filter(([, m]) => m.weight)
+              .map(([key, m]) => {
               const lift = row.lift === key;
               const pct = m.value === null ? 0 : Math.min(100, key === 'estimate' ? (m.score ?? 0) : m.value);
               return (

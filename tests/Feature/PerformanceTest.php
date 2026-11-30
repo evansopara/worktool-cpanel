@@ -194,13 +194,12 @@ class PerformanceTest extends TestCase
 
     public function test_staff_score_uses_the_weights_and_needs_five_tasks(): void
     {
-        // Victor: 4 of 5 on time (80), 1 of 4 reviewed sent back (75),
-        // logged 120% of estimate (80), attendance 1 of 1 (100).
+        // Victor: 3 completed + 1 in review of 5 assigned (80), attendance 1 of 1 (100).
         foreach (range(1, 3) as $_) {
-            $this->task($this->staff, '2026-10-26 15:00:00', logged: 4320);
+            $this->task($this->staff, '2026-10-26 15:00:00');
         }
-        $this->task($this->staff, '2026-10-26 15:00:00', logged: 4320, sentBack: true);
-        $this->task($this->staff, null, logged: 0);
+        $this->task($this->staff, '2026-10-26 15:00:00')->update(['status' => 'review']);
+        $this->task($this->staff, null);
         // Godwin: only 4 tasks.
         foreach (range(1, 4) as $_) {
             $this->task($this->intern, '2026-10-26 15:00:00');
@@ -215,12 +214,11 @@ class PerformanceTest extends TestCase
         $rows = collect($res->json('rows'))->keyBy('user.id');
 
         $victor = $rows[$this->staff->id];
-        $this->assertSame(80, $victor['measures']['on_time']['value']);
-        $this->assertSame(75, $victor['measures']['first_time']['value']);
-        $this->assertSame(120, $victor['measures']['estimate']['value']);
+        $this->assertSame(80, $victor['measures']['completed']['value']);
         $this->assertSame(100, $victor['measures']['attendance']['value']);
-        // 80*.40 + 75*.25 + 80*.15 + 100*.20 = 32 + 18.75 + 12 + 20 = 82.75
-        $this->assertSame(83, $victor['score']);
+        // Completed tasks 80% + attendance 20%: 80*.80 + 100*.20 = 64 + 20 = 84
+        $this->assertSame(84, $victor['score']);
+        $this->assertSame(['completed' => 80, 'attendance' => 20], $res->json('weights'));
         $this->assertSame(1, $victor['rank']);
 
         $godwin = $rows[$this->intern->id];
@@ -229,7 +227,7 @@ class PerformanceTest extends TestCase
 
         // Staff see their own row and the measure that would lift them most.
         $this->assertSame($this->staff->id, $res->json('me.user.id'));
-        $this->assertSame('on_time', $res->json('me.lift'));
+        $this->assertSame('completed', $res->json('me.lift'));
     }
 
     public function test_approved_leave_days_are_excluded(): void

@@ -18,8 +18,8 @@ use Illuminate\Support\Facades\Schema;
  * Leaderboard scores (Performance page spec §4), computed on request from
  * tasks, their events and attendance checks for one date range.
  *
- * Staff board (staff, interns): on-time 40 · first-time approval 25 ·
- * estimate accuracy 15 · attendance 20.
+ * Staff board (staff, interns): completed tasks 80 · attendance 20
+ * (changed from on-time / first-time / estimate / attendance on 2026-11-30).
  * Project manager board: team on-time 35 · projects on schedule 20 ·
  * decision speed 20 · client rating 15 · estimate quality 10.
  *
@@ -33,7 +33,7 @@ class PerformanceScores
     public const MIN_TASKS = 5;
 
     public const WEIGHTS = [
-        'staff' => ['on_time' => 40, 'first_time' => 25, 'estimate' => 15, 'attendance' => 20],
+        'staff' => ['completed' => 80, 'attendance' => 20],
         'pm' => ['team_on_time' => 35, 'on_schedule' => 20, 'decision_speed' => 20, 'client_rating' => 15, 'estimate' => 10],
     ];
 
@@ -117,10 +117,10 @@ class PerformanceScores
         return $users->map(function (User $u) use ($tasks, $checks) {
             $mine = $tasks->get($u->id, collect());
             $measures = [
-                'on_time' => $this->onTime($mine),
-                'first_time' => $this->firstTime($mine),
-                'estimate' => $this->estimate($mine),
+                'completed' => $this->completed($mine),
                 'attendance' => $this->attendance($checks->get($u->id, collect())),
+                // Not in the score; the Overview's team on-time figure adds these up.
+                'on_time' => $this->onTime($mine),
             ];
             return $this->makeRow($u, 'staff', $measures, $mine->count());
         })->all();
@@ -222,19 +222,16 @@ class PerformanceScores
         return ['value' => $pct, 'score' => $pct, 'ok' => $ok, 'total' => $total];
     }
 
-    private static function wasSentBack(Task $task): bool
+    /**
+     * Tasks now in review or completed, out of the tasks assigned in the
+     * period (due in it and past their deadline, or already submitted).
+     */
+    private function completed(Collection $tasks): array
     {
-        return $task->events->contains('type', TaskEvent::SENT_BACK) || $task->status === 'not_approved';
-    }
-
-    private function firstTime(Collection $tasks): array
-    {
-        $reviewed = $tasks->filter(fn (Task $t) => $t->status === 'completed' || self::wasSentBack($t)
-            || $t->events->contains('type', TaskEvent::APPROVED));
-        $total = $reviewed->count();
-        $sentBack = $reviewed->filter(fn (Task $t) => self::wasSentBack($t))->count();
-        $pct = $total ? (int) round(($total - $sentBack) / $total * 100) : null;
-        return ['value' => $pct, 'score' => $pct, 'sent_back' => $sentBack, 'total' => $total];
+        $total = $tasks->count();
+        $ok = $tasks->filter(fn (Task $t) => in_array($t->status, ['review', 'completed'], true))->count();
+        $pct = $total ? (int) round($ok / $total * 100) : null;
+        return ['value' => $pct, 'score' => $pct, 'ok' => $ok, 'total' => $total];
     }
 
     /** Logged time as a share of the estimate; the score falls either side of 100%. */
