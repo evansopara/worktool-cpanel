@@ -20,6 +20,8 @@ use Illuminate\Support\Facades\Schema;
  *
  * Staff board (staff, interns): completed tasks 80 · attendance 20
  * (changed from on-time / first-time / estimate / attendance on 2026-11-30).
+ * Completed = tasks assigned in the period (by start date) now in review or
+ * completed: 1 done of 3 assigned = 1/3 × 80 = 26.67 points.
  * Project manager board: team on-time 35 · projects on schedule 20 ·
  * decision speed 20 · client rating 15 · estimate quality 10.
  *
@@ -111,16 +113,17 @@ class PerformanceScores
     private function staffRows(): array
     {
         $users = User::whereIn('role', self::STAFF_ROLES)->where('is_active', true)->get();
-        $tasks = $this->dueTasks(fn ($q) => $q->whereIn('assignee_id', $users->pluck('id')))->groupBy('assignee_id');
+        $assigned = $this->assignedTasks($users->pluck('id'))->groupBy('assignee_id');
+        $due = $this->dueTasks(fn ($q) => $q->whereIn('assignee_id', $users->pluck('id')))->groupBy('assignee_id');
         $checks = $this->checks($users->pluck('id'))->groupBy('user_id');
 
-        return $users->map(function (User $u) use ($tasks, $checks) {
-            $mine = $tasks->get($u->id, collect());
+        return $users->map(function (User $u) use ($assigned, $due, $checks) {
+            $mine = $assigned->get($u->id, collect());
             $measures = [
                 'completed' => $this->completed($mine),
                 'attendance' => $this->attendance($checks->get($u->id, collect())),
                 // Not in the score; the Overview's team on-time figure adds these up.
-                'on_time' => $this->onTime($mine),
+                'on_time' => $this->onTime($due->get($u->id, collect())),
             ];
             return $this->makeRow($u, 'staff', $measures, $mine->count());
         })->all();
@@ -186,8 +189,26 @@ class PerformanceScores
             ->where(fn ($q) => $q->where('deadline', '<=', $now)->orWhereIn('status', ['review', 'completed', 'not_approved']))
             ->with(['events' => fn ($q) => $q->whereIn('type', [TaskEvent::SUBMITTED, TaskEvent::APPROVED, TaskEvent::SENT_BACK, TaskEvent::DEADLINE_MISSED])->orderBy('created_at')]);
         $scope($query);
-        $tasks = $query->get();
+        return $this->withoutLeave($query->get());
+    }
 
+    /**
+     * Tasks assigned to these people for the period: the task's start date
+     * falls in it (tasks are locked until they start), or, with no start
+     * date, it was created in it. Done or not, and whatever the deadline.
+     */
+    public function assignedTasks(Collection $userIds): Collection
+    {
+        $tasks = Task::whereIn('assignee_id', $userIds)
+            ->where(fn ($q) => $q->whereBetween('start_date', [$this->from, $this->to])
+                ->orWhere(fn ($q) => $q->whereNull('start_date')->whereBetween('created_at', [$this->from, $this->to])))
+            ->get();
+        return $this->withoutLeave($tasks);
+    }
+
+    /** Drops tasks due on the assignee's approved leave days. */
+    private function withoutLeave(Collection $tasks): Collection
+    {
         $leave = LeaveApplication::where('status', 'approved')
             ->whereIn('user_id', $tasks->pluck('assignee_id')->filter()->unique())
             ->whereDate('start_date', '<=', $this->to->toDateString())
@@ -196,8 +217,8 @@ class PerformanceScores
             ->groupBy('user_id');
 
         return $tasks->reject(function (Task $t) use ($leave) {
-            $day = $t->deadline->toDateString();
-            return $leave->get($t->assignee_id, collect())->contains(fn (LeaveApplication $l) => $l->covers($day));
+            $day = ($t->deadline ?? $t->start_date ?? $t->created_at)?->toDateString();
+            return $day && $leave->get($t->assignee_id, collect())->contains(fn (LeaveApplication $l) => $l->covers($day));
         })->values();
     }
 
@@ -224,7 +245,8 @@ class PerformanceScores
 
     /**
      * Tasks now in review or completed, out of the tasks assigned in the
-     * period (due in it and past their deadline, or already submitted).
+     * period (assignedTasks). The score keeps the exact fraction, so 1 of 3
+     * is 33.33 (26.67 of the 80 points), not a rounded 33.
      * No tasks scores 0 rather than being left out: otherwise attendance
      * alone made up the score and someone with no work showed 100.
      */
@@ -232,8 +254,12 @@ class PerformanceScores
     {
         $total = $tasks->count();
         $ok = $tasks->filter(fn (Task $t) => in_array($t->status, ['review', 'completed'], true))->count();
-        $pct = $total ? (int) round($ok / $total * 100) : null;
-        return ['value' => $pct, 'score' => $pct ?? 0, 'ok' => $ok, 'total' => $total];
+        return [
+            'value' => $total ? (int) round($ok / $total * 100) : null,
+            'score' => $total ? round($ok / $total * 100, 2) : 0,
+            'ok' => $ok,
+            'total' => $total,
+        ];
     }
 
     /** Logged time as a share of the estimate; the score falls either side of 100%. */

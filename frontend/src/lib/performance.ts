@@ -189,7 +189,7 @@ export function measureText(key: string, m: Measure | undefined): string {
 export function scoreFormula(board: Board): string {
   return board === 'pm'
     ? 'Score = team on-time 35% · projects on schedule 20% · decision speed 20% · client rating 15% · estimate quality 10%'
-    : 'Score = completed tasks 80% (in review or completed, out of tasks assigned) · attendance 20%';
+    : 'Score = completed tasks 80% (in review or completed, out of every task assigned for this period) · attendance 20%';
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

@@ -230,6 +230,32 @@ class PerformanceTest extends TestCase
         $this->assertSame('completed', $res->json('me.lift'));
     }
 
+    public function test_completed_counts_every_task_assigned_in_the_period(): void
+    {
+        // Three tasks start this week: one completed, two still in progress
+        // and not due until next week. A fourth starts next week: not counted.
+        $make = fn (string $status, string $start, string $deadline) => Task::create([
+            'title' => 'Task', 'assignee_id' => $this->staff->id, 'status' => $status,
+            'start_date' => $start, 'deadline' => $deadline,
+        ]);
+        $make('completed', '2026-10-26 09:00:00', '2026-10-26 16:00:00');
+        $make('in_progress', '2026-10-27 09:00:00', '2026-11-05 16:00:00');
+        $make('todo', '2026-10-28 09:00:00', '2026-11-06 16:00:00');
+        $make('todo', '2026-11-03 09:00:00', '2026-11-04 16:00:00');
+        $this->fireAt();
+        Carbon::setTestNow(Carbon::parse('2026-10-26 14:20:00'));
+        AttendanceCheck::where('user_id', $this->staff->id)->update(['status' => 'answered', 'responded_at' => now()]);
+        Carbon::setTestNow(Carbon::parse('2026-10-29 09:00:00'));
+
+        Sanctum::actingAs($this->ops);
+        $victor = collect($this->getJson('/api/performance/leaderboard?board=staff&from=2026-10-26&to=2026-11-01')->json('rows'))->firstWhere('user.id', $this->staff->id);
+        $this->assertSame(3, $victor['tasks']);
+        $this->assertSame(1, $victor['measures']['completed']['ok']);
+        $this->assertSame(33, $victor['measures']['completed']['value']);
+        // 1/3 × 80 = 26.67, + attendance 100% × 20 = 46.67 → 47
+        $this->assertSame(47, $victor['score']);
+    }
+
     public function test_no_tasks_scores_zero_for_completed_tasks_not_full_marks(): void
     {
         // Victor has no tasks but answered every check: attendance's 20 only.
