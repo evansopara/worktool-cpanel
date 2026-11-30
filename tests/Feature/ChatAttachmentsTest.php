@@ -143,6 +143,19 @@ class ChatAttachmentsTest extends TestCase
         $this->assertSame('Morning all', $general->first()->message);
     }
 
+    public function test_mark_all_as_read_clears_messages_and_their_notifications(): void
+    {
+        Sanctum::actingAs($this->staff);
+        $this->postJson("/api/messages/direct/{$this->intern->id}", ['content' => 'One'])->assertCreated();
+        $this->postJson('/api/messages/general', ['content' => 'Two'])->assertCreated();
+        $this->assertSame(2, Notification::where('user_id', $this->intern->id)->where('read', false)->count());
+
+        Sanctum::actingAs($this->intern);
+        $this->postJson('/api/messages/read-all')->assertOk()->assertJsonPath('marked', 1);
+        $this->assertSame(0, Notification::where('user_id', $this->intern->id)->where('read', false)->count());
+        $this->getJson('/api/messages/inbox')->assertJsonPath('direct.0.unread', 0);
+    }
+
     public function test_sops_keep_a_list_of_files(): void
     {
         Sanctum::actingAs($this->ops);

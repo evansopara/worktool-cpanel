@@ -126,6 +126,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Messages - Direct
     Route::get('/messages/inbox', [MessageController::class, 'inbox']);
+    Route::post('/messages/read-all', [MessageController::class, 'readAll']);
     Route::get('/messages/conversations', [MessageController::class, 'conversations']);
     Route::get('/messages/direct/{userId}', [MessageController::class, 'directMessages']);
     Route::post('/messages/direct/{userId}', [MessageController::class, 'sendDirectMessage']);

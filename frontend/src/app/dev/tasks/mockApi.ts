@@ -105,8 +105,14 @@ const staffComplaints = [
   ...[1, 2, 3].map((id) => ({ id, name: 'Linda Ekeh', email: 'linda.ekeh22@gmail.com', department: 'Design', detailed_explanation: 'Laptop charger replacement.', screenshot_url: null, status: 'resolved', review_comments: 'Replaced.', created_at: ago(300 - id) })),
 ];
 
-type Msg = (typeof chat)[number];
+type Msg = (typeof chat)[number] & { attachments?: { id: string; name: string; size: number; mime: string; url: string }[] };
+// Sample files: the app icons stand in for a photo and a PDF.
+const files = {
+  photo: { id: 'f1', name: 'homepage-draft.png', size: 182_400, mime: 'image/png', url: '/icon-512.png' },
+  pdf: { id: 'f2', name: 'Brand guidelines.pdf', size: 2_400_000, mime: 'application/pdf', url: '/icon-192.png' },
+} as Record<string, { id: string; name: string; size: number; mime: string; url: string }>;
 const say = (id: number, from: { id: number; first_name: string; last_name: string }, content: string, minsAgo: number): Msg => ({ id, content, sender_id: from.id, sender: from, created_at: new Date(Date.now() - minsAgo * 60_000).toISOString() });
+let readAll = false;
 const threads: Record<string, Msg[]> = {
   general: [
     say(101, people.ashe, 'Good morning everyone', 900),
@@ -115,6 +121,9 @@ const threads: Record<string, Msg[]> = {
     Object.assign(say(103, people.ige, String.raw`Good afternoon, everyone\n\nThe Federal Government has declared Thursday and Friday public holidays.\n\nTasks will still be assigned, so please attend to them promptly.`, 600), { is_pinned: true }),
     say(104, people.emma, String.raw`> Replying to Olubukola Ige:\n> Good afternoon, everyone\n\nAcknowledged, thank you ma.`, 590),
     say(105, people.ashe, '↪ Forwarded\nClient call moved to 3pm.', 400),
+
+    { ...say(106, people.jamiu, 'First draft of the homepage 👇', 60), attachments: [files.photo] },
+    { ...say(107, people.ige, '', 30), attachments: [files.pdf] },
   ],
   u11: [say(201, people.ashe, 'Good morning', 300), say(202, people.ashe, 'I received a notification that I was assigned a task but nothing shows on my dashboard.', 299), say(203, people.ashe, 'Kindly ignore, I’ve gotten feedback.', 120)],
   u12: [say(301, people.jamiu, 'Creatives are ready for review', 2000)],
@@ -326,16 +335,26 @@ export function mockAdapter(viewerId: number): AxiosAdapter {
       const key = url === '/messages/general' ? 'general' : `u${url.split('/').pop()}`;
       const thread = (threads[key] ??= []);
       if (method === 'post') {
-        thread.push({ id: Date.now(), content: body.content, sender_id: viewerId, sender: { id: viewerId, first_name: viewerId >= 10 ? 'Victor' : 'Olubukola', last_name: viewerId >= 10 ? 'Adeleye' : 'Ige' }, created_at: new Date().toISOString() });
+        thread.push({ id: Date.now(), content: body.content ?? '', attachments: (body.attachments ?? []).map((id: string) => files[id]).filter(Boolean), sender_id: viewerId, sender: { id: viewerId, first_name: viewerId >= 10 ? 'Victor' : 'Olubukola', last_name: viewerId >= 10 ? 'Adeleye' : 'Ige' }, created_at: new Date().toISOString() });
       }
       return ok(config, thread);
+    }
+    if (method === 'post' && url === '/uploads') {
+      const f = (config.data as FormData).get('file') as File;
+      const id = `up${Date.now()}`;
+      files[id] = { id, name: f.name, size: f.size, mime: f.type, url: f.type.startsWith('image/') ? '/icon-512.png' : '/icon-192.png' };
+      return ok(config, files[id]);
+    }
+    if (method === 'post' && url === '/messages/read-all') {
+      readAll = true;
+      return ok(config, { marked: 2 });
     }
     if (method === 'get' && url === '/messages/inbox') {
       const last = (t: typeof chat) => (t.length ? { content: t.at(-1)!.content, sender: `${t.at(-1)!.sender.first_name} ${t.at(-1)!.sender.last_name}`, mine: t.at(-1)!.sender_id === viewerId, at: t.at(-1)!.created_at } : null);
       return ok(config, {
         general: { last: last(threads.general ?? []) },
         projects: [{ id: 20, name: 'QueenbodySecret', last: last(chat) }, { id: 5, name: 'TopMart', last: null }],
-        direct: Object.keys(threads).filter((k) => k[0] === 'u').map((k) => ({ user_id: Number(k.slice(1)), last: last(threads[k]), unread: k === 'u11' ? 2 : 0 })),
+        direct: Object.keys(threads).filter((k) => k[0] === 'u').map((k) => ({ user_id: Number(k.slice(1)), last: last(threads[k]), unread: k === 'u11' && !readAll ? 2 : 0 })),
       });
     }
     if (method === 'get' && url === '/memos') return ok(config, memos);

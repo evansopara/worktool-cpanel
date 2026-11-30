@@ -16,11 +16,11 @@ export function AttachmentList({ items, dark, className }: { items?: Attachment[
   return (
     <span className={cn('flex flex-col gap-1.5', className)}>
       {images.length > 0 && (
-        <span className={cn('grid gap-1.5', images.length > 1 && 'grid-cols-2')}>
+        <span className={cn('grid max-w-[280px] gap-1.5', images.length > 1 && 'grid-cols-2')}>
           {images.map((a) => (
-            <a key={a.id} href={fileUrl(a)} target="_blank" rel="noreferrer" title={a.name} className="block overflow-hidden rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-yellow">
+            <a key={a.id} href={fileUrl(a)} target="_blank" rel="noreferrer" title={a.name} className="block overflow-hidden rounded-[14px] outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-yellow">
               {/* eslint-disable-next-line @next/next/no-img-element -- served by the API, not Next */}
-              <img src={fileUrl(a)} alt={a.name} loading="lazy" className={cn('block w-full object-cover', images.length > 1 ? 'aspect-square' : 'max-h-72')} />
+              <img src={fileUrl(a)} alt={a.name} loading="lazy" draggable={false} className={cn('block w-full object-cover', images.length > 1 ? 'aspect-square' : 'max-h-72')} />
             </a>
           ))}
         </span>
@@ -30,7 +30,7 @@ export function AttachmentList({ items, dark, className }: { items?: Attachment[
           key={a.id}
           href={fileUrl(a, true)}
           download={a.name}
-          className={cn('flex min-w-0 items-center gap-2.5 rounded-[14px] px-3 py-2.5 no-underline outline-none focus-visible:ring-2 focus-visible:ring-yellow', dark ? 'bg-dark-2 text-white' : 'bg-surface text-ink')}
+          className={cn('flex min-w-0 items-center gap-2.5 rounded-[14px] px-3 py-2.5 no-underline outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-yellow', dark ? 'bg-dark-2 text-white' : 'bg-surface text-ink')}
         >
           <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-[10px]', dark ? 'bg-ink text-yellow' : 'bg-stone text-ink-2')}>
             <FileText className="size-[18px]" aria-hidden="true" />

@@ -17,6 +17,7 @@ import { inboxApi, type ConvKey, type InboxData, type Preview } from '@/lib/inbo
 import { forwardContent, parseMessage, plainText, replyContent } from '@/lib/messages';
 import { useUploads } from '@/lib/attachments';
 import { AttachButton, AttachmentList, PendingFiles } from '@/components/chat/Attachments';
+import { EmojiPicker, insertAtCursor } from '@/components/chat/EmojiPicker';
 
 // Chats tab of Inbox: conversation list (the general channel, project chats
 // and direct messages in one list, newest message first, like WhatsApp) and
@@ -105,6 +106,8 @@ export function useConversations(user: User) {
         { label: '', items: recent },
         { label: 'Start a new chat', items: quiet },
       ],
+      /** Everyone you can message, for New message */
+      people: [...talked, ...others],
       byKey: new Map([general, ...projects, ...talked, ...others].map((c) => [c.key, c])),
     };
   }, [inbox.data, inbox.isLoading, users.data, user.id]);
@@ -235,6 +238,11 @@ export function Conversation({ conv, user, onBack }: { conv: Conv; user: User; o
   const [deleting, setDeleting] = useState<ChatMessage | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const uploads = useUploads();
+  const addEmoji = (emoji: string) => {
+    const { value, caret } = insertAtCursor(box.current, text, emoji);
+    setText(value);
+    requestAnimationFrame(() => box.current?.setSelectionRange(caret, caret));
+  };
   const canSend = (!!text.trim() || uploads.ready.length > 0) && !uploads.uploading && !send.isPending;
 
   const submit = () => {
@@ -277,7 +285,8 @@ export function Conversation({ conv, user, onBack }: { conv: Conv; user: User; o
       .catch(() => toast.error('Could not copy.'));
   };
   const startReply = (m: ChatMessage) => {
-    setReplyTo({ name: senderId(m) === user.id ? fullName(user) || 'You' : fullName(m.sender ?? {}) || 'Someone', content: m.content });
+    // A file-only message is quoted by its file name.
+    setReplyTo({ name: senderId(m) === user.id ? fullName(user) || 'You' : fullName(m.sender ?? {}) || 'Someone', content: plainText(m.content) ? m.content : summary(m) });
   };
   // Starting a reply puts the cursor in the message box.
   useEffect(() => {
@@ -385,7 +394,8 @@ export function Conversation({ conv, user, onBack }: { conv: Conv; user: User; o
         )}
         <div className="flex items-end gap-2 lg:gap-2.5">
           <AttachButton onFiles={uploads.add} className="size-[46px] bg-stone lg:size-12" />
-          <label className="flex min-h-[46px] flex-1 items-center rounded-[23px] bg-stone px-4 py-2 focus-within:ring-2 focus-within:ring-ink lg:min-h-12 lg:px-[18px]">
+          <label className="flex min-h-[46px] flex-1 items-center gap-1 rounded-[23px] bg-stone py-1 pr-4 pl-1 focus-within:ring-2 focus-within:ring-ink lg:min-h-12 lg:pr-[18px]">
+            <EmojiPicker onPick={addEmoji} className="size-[38px] self-end" />
             <textarea
               ref={box}
               rows={1}
@@ -407,7 +417,7 @@ export function Conversation({ conv, user, onBack }: { conv: Conv; user: User; o
                   submit();
                 }
               }}
-              className="max-h-32 min-w-0 flex-1 resize-none border-0 bg-transparent font-ui text-[15px] leading-normal text-ink outline-none [field-sizing:content]"
+              className="max-h-32 min-w-0 flex-1 resize-none border-0 bg-transparent py-1.5 font-ui text-[15px] leading-normal text-ink outline-none [field-sizing:content]"
             />
           </label>
           <button type="submit" aria-label="Send" disabled={!canSend} className="flex size-[46px] shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-yellow text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink disabled:opacity-50 lg:size-12">
@@ -425,7 +435,7 @@ export function Conversation({ conv, user, onBack }: { conv: Conv; user: User; o
             <div className="flex flex-col">
               {[
                 { label: 'Reply', icon: Reply, run: () => startReply(acting) },
-                { label: 'Copy', icon: Copy, run: () => copy(acting) },
+                ...(plainText(acting.content) ? [{ label: 'Copy', icon: Copy, run: () => copy(acting) }] : []),
                 { label: 'Forward', icon: Forward, run: () => setForwarding(acting) },
                 ...(canPin ? [{ label: acting.is_pinned ? 'Unpin' : 'Pin', icon: acting.is_pinned ? PinOff : Pin, run: () => pin.mutate(acting) }] : []),
                 ...(canDelete(acting) ? [{ label: 'Delete', icon: Trash2, run: () => setDeleting(acting), danger: true }] : []),
@@ -576,9 +586,14 @@ export function MessageText({ content, mine, onQuote }: { content: string; mine:
   );
 }
 
-/** Long-press (phones) or the ⋯ button (desktop) opens a message's actions. */
+/**
+ * Long-press (phones), right-click or the ⋯ button (desktop) opens a
+ * message's actions, on text, images and files alike. The tap that ends a
+ * long-press doesn't also open the image or download the file.
+ */
 function useLongPress(onLong: () => void) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fired = useRef(false);
   const clear = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
@@ -586,10 +601,21 @@ function useLongPress(onLong: () => void) {
   return {
     onTouchStart: () => {
       clear();
-      timer.current = setTimeout(onLong, 450);
+      fired.current = false;
+      timer.current = setTimeout(() => {
+        fired.current = true;
+        onLong();
+      }, 450);
     },
     onTouchEnd: clear,
     onTouchMove: clear,
+    onClickCapture: (e: React.MouseEvent) => {
+      if (fired.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        fired.current = false;
+      }
+    },
     onContextMenu: (e: React.MouseEvent) => {
       e.preventDefault();
       onLong();

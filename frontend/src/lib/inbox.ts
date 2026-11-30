@@ -23,6 +23,7 @@ export function parseConv(v: string | null): ConvKey | null {
 
 export const inboxApi = {
   summary: () => messagesApi.inbox().then((r) => r.data as InboxData),
+  readAll: () => messagesApi.readAll(),
   messages: (c: ConvKey): Promise<ChatMessage[]> => {
     if (c === 'general') return messagesApi.generalMessages().then((r) => r.data);
     const id = Number(c.slice(1));

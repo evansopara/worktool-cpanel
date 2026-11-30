@@ -107,6 +107,7 @@ export const messagesApi = {
   updateProjectMessage: (id: number, content: string) => api.put(`/messages/project/${id}`, { content }),
   deleteProjectMessage: (id: number) => api.delete(`/messages/project/${id}`),
   inbox: () => api.get('/messages/inbox'),
+  readAll: () => api.post('/messages/read-all'),
   conversations: () => api.get('/messages/conversations'),
   directMessages: (userId: number) => api.get(`/messages/direct/${userId}`),
   sendDirect: (userId: number, content: string, attachments?: string[]) => api.post(`/messages/direct/${userId}`, { content, attachments }),

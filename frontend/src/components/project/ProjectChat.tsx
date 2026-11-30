@@ -11,6 +11,7 @@ import { errorText } from '@/lib/tasks';
 import { projectApi, type ChatMessage } from '@/lib/projects';
 import { MessageText } from '@/components/inbox/Chats';
 import { AttachButton, AttachmentList, PendingFiles } from '@/components/chat/Attachments';
+import { EmojiPicker, insertAtCursor } from '@/components/chat/EmojiPicker';
 import { useUploads } from '@/lib/attachments';
 import { plainText } from '@/lib/messages';
 
@@ -76,6 +77,12 @@ export function ChatMessages({ messages, meId, compact }: { messages: ChatMessag
 export function ChatInput({ onSend, busy }: { onSend: (text: string, files: string[]) => void; busy: boolean }) {
   const [text, setText] = useState('');
   const uploads = useUploads();
+  const input = useRef<HTMLInputElement>(null);
+  const addEmoji = (emoji: string) => {
+    const { value, caret } = insertAtCursor(input.current, text, emoji);
+    setText(value);
+    requestAnimationFrame(() => input.current?.setSelectionRange(caret, caret));
+  };
   const canSend = (!!text.trim() || uploads.ready.length > 0) && !uploads.uploading && !busy;
   const submit = () => {
     if (!canSend) return;
@@ -94,7 +101,9 @@ export function ChatInput({ onSend, busy }: { onSend: (text: string, files: stri
         className="flex h-12 items-center gap-1 rounded-full bg-stone pr-1.5 pl-1 focus-within:ring-2 focus-within:ring-ink"
       >
         <AttachButton onFiles={uploads.add} className="size-[38px]" />
+        <EmojiPicker onPick={addEmoji} className="size-[38px]" />
         <input
+          ref={input}
           type="text"
           aria-label="Message the team"
           placeholder="Message the team"

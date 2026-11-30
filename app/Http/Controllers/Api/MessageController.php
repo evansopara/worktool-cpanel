@@ -292,6 +292,20 @@ class MessageController extends Controller
         ]);
     }
 
+    /**
+     * POST /messages/read-all — Inbox's "Mark all as read": every direct
+     * message to you, and every chat message notification.
+     */
+    public function readAll(Request $request)
+    {
+        $id = $request->user()->id;
+        $messages = DirectMessage::where('receiver_id', $id)->where('read', false)->update(['read' => true]);
+        foreach (['chat_direct', 'chat_project', 'chat_general'] as $type) {
+            ChatNotifications::markRead($id, $type);
+        }
+        return response()->json(['marked' => $messages]);
+    }
+
     public function conversations(Request $request)
     {
         $userId = $request->user()->id;

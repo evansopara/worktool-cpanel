@@ -2,11 +2,14 @@
 
 import { useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Plus, Search } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { CheckCheck, Plus, Search } from 'lucide-react';
+import { toast } from 'sonner';
 import type { User } from '@/types';
 import { cn } from '@/lib/utils';
 import { Sheet, SheetTitle } from '@/components/wc';
-import { MEMO_COMPOSERS, parseConv, type ConvKey } from '@/lib/inbox';
+import { MEMO_COMPOSERS, inboxApi, parseConv, type ConvKey } from '@/lib/inbox';
+import { errorText } from '@/lib/tasks';
 import { Conversation, ConversationList, useConversations, type Conv } from './Chats';
 import { MemosTab, NewMemoSheet } from './Memos';
 
@@ -24,6 +27,38 @@ export function InboxScreen({ user }: { user: User }) {
   const picked = parseConv(params.get('c'));
   const convs = useConversations(user);
   const [composing, setComposing] = useState<'chat' | 'memo' | null>(null);
+  const qc = useQueryClient();
+  const unread = convs.people.reduce((n, c) => n + c.unread, 0);
+  const readAll = useMutation({
+    mutationFn: inboxApi.readAll,
+    onSuccess: () => {
+      ['inbox', 'badges', 'notifications'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      toast.success('All messages marked as read');
+    },
+    onError: (err) => toast.error(errorText(err, 'Could not mark messages as read.')),
+  });
+  /** Phones get a round icon button; desktop a labelled one. */
+  const markAll = (compact: boolean) => (
+    <button
+      type="button"
+      onClick={() => readAll.mutate()}
+      disabled={readAll.isPending}
+      aria-label={compact ? `Mark all as read${unread ? `, ${unread} unread` : ''}` : undefined}
+      title="Mark all messages as read"
+      className={cn(
+        'relative inline-flex cursor-pointer items-center justify-center gap-2 rounded-full border-0 bg-surface font-ui text-[14.5px] font-semibold text-ink outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ink disabled:opacity-50',
+        compact ? 'size-12' : 'h-[50px] px-5',
+      )}
+    >
+      <CheckCheck className="size-[18px]" aria-hidden="true" />
+      {!compact && 'Mark all as read'}
+      {unread > 0 && (
+        <span aria-hidden={compact} className={cn('flex h-5 min-w-5 items-center justify-center rounded-full bg-yellow px-1.5 text-[11px] font-bold text-ink', compact && 'absolute -top-1 -right-1')}>
+          {unread}
+        </span>
+      )}
+    </button>
+  );
 
   const go = (next: { tab?: 'chats' | 'memos'; c?: ConvKey | null }) => {
     const q = new URLSearchParams();
@@ -64,6 +99,7 @@ export function InboxScreen({ user }: { user: User }) {
         <h1 className="m-0 font-display text-[40px] leading-none font-bold tracking-[-0.04em] lg:text-5xl">Inbox</h1>
         <div className="hidden flex-wrap gap-2.5 lg:flex">
           {tabs}
+          {tab === 'chats' && markAll(false)}
           {showNew && (
             <button type="button" onClick={() => setComposing(tab === 'memos' ? 'memo' : 'chat')} className="inline-flex h-[50px] cursor-pointer items-center gap-2 rounded-full border-0 bg-yellow px-[22px] font-ui text-[15px] font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2">
               <Plus className="size-[18px]" strokeWidth={2.4} aria-hidden="true" />
@@ -71,11 +107,14 @@ export function InboxScreen({ user }: { user: User }) {
             </button>
           )}
         </div>
+        <div className="flex gap-2 lg:hidden">
+        {tab === 'chats' && markAll(true)}
         {showNew && (
           <button type="button" aria-label={newLabel} onClick={() => setComposing(tab === 'memos' ? 'memo' : 'chat')} className="flex size-12 cursor-pointer items-center justify-center rounded-full border-0 bg-yellow text-ink lg:hidden">
             <Plus className="size-5" strokeWidth={2.4} aria-hidden="true" />
           </button>
         )}
+        </div>
       </header>
       <div className="lg:hidden">{tabs}</div>
 
@@ -101,7 +140,7 @@ export function InboxScreen({ user }: { user: User }) {
       <NewMemoSheet open={composing === 'memo'} onClose={() => setComposing(null)} />
       <NewChatSheet
         open={composing === 'chat'}
-        people={convs.sections[2].items}
+        people={convs.people}
         onPick={(c) => {
           setComposing(null);
           go({ c });
