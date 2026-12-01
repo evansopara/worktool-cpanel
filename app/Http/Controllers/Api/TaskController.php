@@ -193,8 +193,9 @@ class TaskController extends Controller
 
         if (!empty($data['assignee_id'])) {
             $assignee = User::find($data['assignee_id']);
-            if (!$assignee || !in_array($assignee->role, ['staff', 'intern', 'project_manager'])) {
-                return response()->json(['message' => 'Tasks can only be assigned to staff, interns, or project managers.'], 422);
+            // Team Leads can be assigned tasks too (added 2026-12-01).
+            if (!$assignee || !in_array($assignee->role, ['staff', 'intern', 'project_manager', 'team_lead'])) {
+                return response()->json(['message' => 'Tasks can only be assigned to staff, interns, project managers or team leads.'], 422);
             }
         }
 

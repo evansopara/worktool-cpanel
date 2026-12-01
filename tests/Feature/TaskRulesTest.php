@@ -86,6 +86,28 @@ class TaskRulesTest extends TestCase
         $this->assertSame('2026-10-27 12:00:00', $task->original_deadline->format('Y-m-d H:i:s'));
     }
 
+    public function test_team_leads_can_be_assigned_tasks_and_run_them(): void
+    {
+        $lead = User::forceCreate(['username' => 'emma', 'first_name' => 'Emmanuel', 'last_name' => 'Evans', 'role' => 'team_lead', 'password' => 'x']);
+        Sanctum::actingAs($this->manager);
+        $id = $this->postJson('/api/tasks', [
+            'title' => 'Review the sitemap',
+            'project_id' => $this->projectId,
+            'assignee_id' => $lead->id,
+            'start_date' => '2026-10-26 10:00:00',
+            'deadline' => '2026-10-26 16:00:00',
+        ])->assertCreated()->json('id');
+
+        Sanctum::actingAs($lead);
+        $this->postJson("/api/tasks/{$id}/timer/start")->assertOk();
+        $this->assertTrue(Task::find($id)->is_timer_running);
+        $this->postJson("/api/tasks/{$id}/timer/stop")->assertOk();
+        $this->postJson("/api/tasks/{$id}/submit")->assertOk();
+        $this->assertSame('review', Task::find($id)->status);
+        // Their own tasks show under My tasks.
+        $this->assertSame([$id], array_column($this->getJson('/api/tasks?tab=mine')->json('data'), 'id'));
+    }
+
     public function test_staff_cannot_create_edit_or_delete_tasks(): void
     {
         $task = $this->task();

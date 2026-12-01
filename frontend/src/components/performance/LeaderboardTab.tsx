@@ -38,12 +38,6 @@ export function LeaderboardTab({ url, manager, meId }: { url: PerfUrl; manager: 
         <ErrorNote />
       ) : (
         <>
-          {/* How the score works, before the ranking. */}
-          <div className="flex flex-col gap-0.5 px-1 text-[12.5px] text-ink-2 lg:text-[13px]">
-            <p className="m-0">{scoreFormula(url.board)} · Approved leave is excluded.</p>
-            <p className="m-0 text-ink-3">Rank change: places moved up (↑) or down (↓) since {previousPeriodWord(url.range)}.</p>
-          </div>
-
           <Podium rows={d.rows} />
 
           {d.me && <MyPositionCard row={d.me} lift={d.me.lift} range={url.range} />}
@@ -67,6 +61,11 @@ export function LeaderboardTab({ url, manager, meId }: { url: PerfUrl; manager: 
             <ErrorNote text="Nobody on this board yet." />
           ) : (
             <>
+              {/* How the score works, directly above the ranking (after the podium and your cards). */}
+              <div className="flex flex-col gap-0.5 px-1 text-[12.5px] text-ink-2 lg:text-[13px]">
+                <p className="m-0">{scoreFormula(url.board)} · Approved leave is excluded.</p>
+                <p className="m-0 text-ink-3">Rank change: places moved up (↑) or down (↓) since {previousPeriodWord(url.range)}.</p>
+              </div>
               <section aria-label="Full ranking" className={cn(card, 'hidden flex-col gap-3 lg:flex')}>
                 <BoardTable rows={d.rows} board={url.board} meId={manager ? undefined : meId} onOpen={manager ? url.openPerson : undefined} />
               </section>

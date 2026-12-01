@@ -52,7 +52,7 @@ const STATUSES = [
   ['deadline_missed', 'Deadline missed'],
 ];
 
-const ASSIGNABLE_ROLES = ['staff', 'intern', 'project_manager'];
+const ASSIGNABLE_ROLES = ['staff', 'intern', 'project_manager', 'team_lead'];
 
 type UserRow = { id: number; first_name: string; last_name: string; role: string; break_one_time?: string | null };
 type ProjectRow = { id: number; name: string };
