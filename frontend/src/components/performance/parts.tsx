@@ -9,6 +9,7 @@ import {
   MEASURE_LABEL,
   measureText,
   periodWord,
+  pointsText,
   roleName,
   weekday,
   type Board,
@@ -23,22 +24,27 @@ export const cardTitle = 'm-0 font-display text-[21px] font-bold tracking-[-0.02
 export const th = 'px-2 pb-3 text-left text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-3';
 
 /** ↑2 green, ↓1 red, — grey. */
-export function Movement({ value, className }: { value: number | null; className?: string }) {
+/**
+ * Rank change since the previous period: places moved up or down. `long`
+ * spells it out ("2 places", "Same") for the desktop table.
+ */
+export function Movement({ value, long, className }: { value: number | null; long?: boolean; className?: string }) {
   if (!value) {
     return (
-      <span className={cn('text-[13px] font-semibold text-ink-3', className)} aria-label="No change">
-        —
+      <span className={cn('text-[13px] font-semibold text-ink-3', className)} aria-label="Same place">
+        {long ? 'Same' : '—'}
       </span>
     );
   }
   const up = value > 0;
+  const n = Math.abs(value);
   return (
     <span
       className={cn('inline-flex items-center gap-0.5 text-[13px] font-bold', up ? 'text-done' : 'text-missed', className)}
-      aria-label={`${up ? 'Up' : 'Down'} ${Math.abs(value)}`}
+      aria-label={`${up ? 'Up' : 'Down'} ${n} ${n === 1 ? 'place' : 'places'}`}
     >
       {up ? <ArrowUp className="size-3" strokeWidth={2.6} aria-hidden="true" /> : <ArrowDown className="size-3" strokeWidth={2.6} aria-hidden="true" />}
-      {Math.abs(value)}
+      {long ? `${n} ${n === 1 ? 'place' : 'places'}` : n}
     </span>
   );
 }
@@ -89,6 +95,15 @@ export function YouTag() {
 }
 
 const tasksText = (n: number) => `${n} ${n === 1 ? 'task' : 'tasks'}`;
+/** "1 of 3 tasks completed" (in review or completed, out of tasks assigned). */
+const completedText = (r: BoardRow) => `${r.measures.completed?.ok ?? 0} of ${tasksText(r.tasks)} completed`;
+/** Hover text for a points cell: what the points come from. */
+function measureTitle(key: string, m: BoardRow['measures'][string] | undefined): string | undefined {
+  if (!m || m.value == null) return undefined;
+  if (key === 'completed') return `${m.ok} of ${m.total} tasks (${m.value}%)`;
+  if (key === 'attendance') return `${m.value}% of checks answered on time`;
+  return `${m.value}%`;
+}
 
 /** Top 3: #2, #1 (centre, black), #3 (spec §4). */
 export function Podium({ rows, compact }: { rows: BoardRow[]; compact?: boolean }) {
@@ -141,7 +156,6 @@ export function BoardTable({
   columns,
   meId,
   sortable,
-  showTasks = true,
   onOpen,
 }: {
   rows: BoardRow[];
@@ -149,7 +163,6 @@ export function BoardTable({
   columns?: string[];
   meId?: number;
   sortable?: boolean;
-  showTasks?: boolean;
   onOpen?: (id: number) => void;
 }) {
   const cols = columns ? columns.map((k) => BOARD_COLUMNS[board].find((c) => c.key === k)!).filter(Boolean) : BOARD_COLUMNS[board];
@@ -199,7 +212,9 @@ export function BoardTable({
             {header('name', 'Name', 'text-left', 1)}
             {header('score', 'Score')}
             {cols.map((c) => header(c.key, c.label))}
-            <th className={cn(th, 'text-right')}>Change</th>
+            <th className={cn(th, 'text-right')} title="Places moved up or down in the ranking since the previous period">
+              Rank change
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -211,7 +226,7 @@ export function BoardTable({
                 <td className="px-2 py-3">
                   <PersonCell
                     name={r.user.name}
-                    sub={`${roleName(r.user.role)}${showTasks ? ` · ${tasksText(r.tasks)}` : ''}`}
+                    sub={board === 'staff' ? completedText(r) : `${roleName(r.user.role)} · ${tasksText(r.tasks)}`}
                     tag={me ? <YouTag /> : undefined}
                     onOpen={onOpen ? () => onOpen(r.user.id) : undefined}
                   />
@@ -222,12 +237,13 @@ export function BoardTable({
                   const low = c.key === 'attendance' && m?.value != null && m.value < 80;
                   return (
                     <td key={c.key} className={cn('px-2 py-3 text-[13.5px]', low && 'font-semibold text-missed')}>
-                      {measureText(c.key, m)}
+                      {/* Staff: each part's points towards the score (they add up to it). */}
+                      {board === 'staff' ? <span title={measureTitle(c.key, m)}>{pointsText(m)}</span> : measureText(c.key, m)}
                     </td>
                   );
                 })}
                 <td className="px-2 py-3 text-right">
-                  <Movement value={r.movement} />
+                  <Movement value={r.movement} long />
                 </td>
               </tr>
             );
@@ -254,7 +270,7 @@ export function BoardList({ rows, board, meId, onOpen }: { rows: BoardRow[]; boa
                 <span className="truncate">{r.user.name}</span>
                 {r.user.id === meId && <YouTag />}
               </span>
-              <span className="truncate text-[13px] text-ink-3">{board === 'pm' ? `${measureText(key, m)} on time · ${tasksText(r.tasks)}` : `${m?.ok ?? 0} of ${tasksText(r.tasks)} completed`}</span>
+              <span className="truncate text-[13px] text-ink-3">{board === 'pm' ? `${measureText(key, m)} on time · ${tasksText(r.tasks)}` : completedText(r)}</span>
             </span>
             <span className="flex shrink-0 flex-col items-end">
               <span className="font-display text-[19px] font-bold">{r.score ?? '—'}</span>

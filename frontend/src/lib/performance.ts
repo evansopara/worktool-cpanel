@@ -15,6 +15,9 @@ export type Measure = {
   score: number | null;
   /** Its share of the score; missing for measures shown but not scored (on-time for staff) */
   weight?: number;
+  /** Points this part adds to the score, out of `out_of` (e.g. 26.7 of 80) */
+  points?: number | null;
+  out_of?: number | null;
   ok?: number;
   total?: number;
   sent_back?: number;
@@ -167,7 +170,7 @@ export const MEASURE_LABEL: Record<string, string> = {
 /** Column headings for the board tables, in board order. */
 export const BOARD_COLUMNS: Record<Board, { key: string; label: string }[]> = {
   staff: [
-    { key: 'completed', label: 'Completed' },
+    { key: 'completed', label: 'Tasks completed' },
     { key: 'attendance', label: 'Attendance' },
   ],
   pm: [
@@ -183,6 +186,19 @@ export const BOARD_COLUMNS: Record<Board, { key: string; label: string }[]> = {
 export function measureText(key: string, m: Measure | undefined): string {
   if (!m || m.value === null || m.value === undefined) return '—';
   return key === 'decision_speed' ? `${m.value}h` : `${m.value}%`;
+}
+
+/** "26.7 / 80": a part's points towards the score. */
+export function pointsText(m: Measure | undefined): string {
+  if (m?.points == null || m.out_of == null) return '—';
+  const n = (x: number) => (Number.isInteger(x) ? String(x) : x.toFixed(1));
+  return `${n(m.points)} / ${n(m.out_of)}`;
+}
+
+/** The period a rank change is measured against: "last week" for this week. */
+export function previousPeriodWord(r: Range): string {
+  const now = periodWord(r);
+  return now === 'this week' ? 'last week' : now === 'last week' ? 'the week before' : 'the period before, of the same length';
 }
 
 export function scoreFormula(board: Board): string {

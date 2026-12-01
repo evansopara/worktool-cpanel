@@ -29,15 +29,15 @@ const person = (id: number) => {
 
 function staffRows(): BoardRow[] {
   // Sample columns from the old score: on-time doubles as completed here.
-  return STAFF.map(([id, name, role, score, onTime, , , att, move, tasks], i) => ({
+  return STAFF.map(([id, name, role, , onTime, , , att, move, tasks], i) => ({
     user: { id, name, role },
-    score,
+    score: Math.round(onTime * 0.8 + att * 0.2),
     rank: i + 1,
     tasks,
     movement: move,
     measures: {
-      completed: { value: onTime, score: onTime, weight: 80, ok: Math.round((tasks * onTime) / 100), total: tasks },
-      attendance: { value: att, score: att, weight: 20, late: 0, missed: att < 100 ? 1 : 0, total: 5 },
+      completed: { value: onTime, score: onTime, weight: 80, points: Math.round(onTime * 8) / 10, out_of: 80, ok: Math.round((tasks * onTime) / 100), total: tasks },
+      attendance: { value: att, score: att, weight: 20, points: Math.round(att * 2) / 10, out_of: 20, late: 0, missed: att < 100 ? 1 : 0, total: 5 },
       on_time: { value: onTime, score: onTime, ok: Math.round((tasks * onTime) / 100), total: tasks },
     },
   }));

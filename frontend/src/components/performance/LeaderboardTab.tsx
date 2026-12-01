@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
 import { Tabs } from '@/components/wc';
-import { performanceApi, periodWord, scoreFormula, type Board } from '@/lib/performance';
+import { performanceApi, periodWord, previousPeriodWord, scoreFormula, type Board } from '@/lib/performance';
 import { AttendanceDays, BoardList, BoardTable, card, ErrorNote, Loading, MyPositionCard, Podium } from './parts';
 import type { PerfUrl } from './usePerfUrl';
 
@@ -38,6 +38,12 @@ export function LeaderboardTab({ url, manager, meId }: { url: PerfUrl; manager: 
         <ErrorNote />
       ) : (
         <>
+          {/* How the score works, before the ranking. */}
+          <div className="flex flex-col gap-0.5 px-1 text-[12.5px] text-ink-2 lg:text-[13px]">
+            <p className="m-0">{scoreFormula(url.board)} · Approved leave is excluded.</p>
+            <p className="m-0 text-ink-3">Rank change: places moved up (↑) or down (↓) since {previousPeriodWord(url.range)}.</p>
+          </div>
+
           <Podium rows={d.rows} />
 
           {d.me && <MyPositionCard row={d.me} lift={d.me.lift} range={url.range} />}
@@ -63,13 +69,9 @@ export function LeaderboardTab({ url, manager, meId }: { url: PerfUrl; manager: 
             <>
               <section aria-label="Full ranking" className={cn(card, 'hidden flex-col gap-3 lg:flex')}>
                 <BoardTable rows={d.rows} board={url.board} meId={manager ? undefined : meId} onOpen={manager ? url.openPerson : undefined} />
-                <p className="m-0 text-xs text-ink-3">
-                  {scoreFormula(url.board)} · Approved leave is excluded.
-                </p>
               </section>
               <div className="flex flex-col gap-3 lg:hidden">
                 <BoardList rows={d.rows} board={url.board} meId={manager ? undefined : meId} onOpen={manager ? url.openPerson : undefined} />
-                <p className="m-0 px-1 text-xs text-ink-3">{scoreFormula(url.board)}</p>
               </div>
             </>
           )}

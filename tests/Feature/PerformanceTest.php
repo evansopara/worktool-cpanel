@@ -220,6 +220,9 @@ class PerformanceTest extends TestCase
         // Completed tasks 80% + attendance 20%: 80*.80 + 100*.20 = 64 + 20 = 84
         $this->assertSame(84, $victor['score']);
         $this->assertSame(['completed' => 80, 'attendance' => 20], $res->json('weights'));
+        // The table shows each part's points, which add up to the score.
+        $this->assertEquals([64, 80], [$victor['measures']['completed']['points'], $victor['measures']['completed']['out_of']]);
+        $this->assertEquals([20, 20], [$victor['measures']['attendance']['points'], $victor['measures']['attendance']['out_of']]);
         $this->assertSame(1, $victor['rank']);
 
         // No 5-task minimum: 4 tasks is ranked like anyone else.
@@ -258,6 +261,7 @@ class PerformanceTest extends TestCase
         $this->assertSame(33, $victor['measures']['completed']['value']);
         // 1/3 × 80 = 26.67, + attendance 100% × 20 = 46.67 → 47
         $this->assertSame(47, $victor['score']);
+        $this->assertEquals(26.7, $victor['measures']['completed']['points']);
     }
 
     public function test_no_tasks_scores_zero_for_completed_tasks_not_full_marks(): void

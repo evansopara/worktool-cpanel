@@ -164,6 +164,13 @@ class PerformanceScores
                 $weights += $weight;
             }
         }
+        // Each part's points towards the score (e.g. 26.7 of 80): the parts
+        // add up to the score. A part with no data leaves its share to the others.
+        foreach (self::WEIGHTS[$board] as $key => $weight) {
+            $has = $weights > 0 && ($measures[$key]['score'] ?? null) !== null;
+            $measures[$key]['points'] = $has ? round($measures[$key]['score'] * $weight / $weights, 1) : null;
+            $measures[$key]['out_of'] = $has ? round($weight * 100 / $weights, 1) : null;
+        }
         return [
             'user' => ['id' => $u->id, 'name' => $u->fullName(), 'role' => $u->role],
             'score' => $weights > 0 ? (int) round($weighted / $weights) : null,
