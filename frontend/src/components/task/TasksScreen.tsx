@@ -47,7 +47,8 @@ export function TasksScreen({ user }: { user: User }) {
   const [search, setSearch] = useState(params.get('q') ?? '');
   const [q, setQ] = useState(params.get('q') ?? '');
   const [range, setRange] = useState<DateRangeValue>({ from: '', to: '' });
-  const [status, setStatus] = useState('');
+  // ?status= pre-selects a status chip (Home's "Tasks waiting for your review").
+  const [status, setStatus] = useState(params.get('status') ?? '');
   const [page, setPage] = useState(1);
   // Search runs on the server, a moment after typing stops.
   useEffect(() => {

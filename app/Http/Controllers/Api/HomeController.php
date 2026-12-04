@@ -68,6 +68,18 @@ class HomeController extends Controller
         $items = [];
         $reviewer = in_array($user->role, ['operations_manager', 'team_lead'], true);
 
+        // Tasks this person created that are waiting in review.
+        $review = Task::with('assignee')->where('assigned_by', $user->id)->where('status', 'review')->orderBy('submitted_at')->get();
+        if ($review->isNotEmpty()) {
+            $items[] = [
+                'key' => 'review',
+                'count' => $review->count(),
+                'label' => $review->count() === 1 ? 'Task waiting for your review' : 'Tasks waiting for your review',
+                'detail' => $this->names($review->map(fn ($t) => $t->assignee?->fullName())),
+                'href' => $review->count() === 1 ? "/dashboard/tasks?task={$review->first()->id}" : '/dashboard/tasks?status=review',
+            ];
+        }
+
         $ext = DeadlineExtensionRequest::with(['requester', 'task.project'])->where('status', 'pending');
         if ($user->role === 'project_manager') {
             $ext->where('project_manager_id', $user->id);

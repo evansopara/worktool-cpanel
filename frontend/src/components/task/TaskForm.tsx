@@ -16,7 +16,6 @@ type FormState = {
   project_id: string;
   assignee_id: string;
   priority: string;
-  status: string;
   start_date: string;
   deadline: string;
   working_hours: string;
@@ -32,7 +31,6 @@ const EMPTY: FormState = {
   project_id: '',
   assignee_id: '',
   priority: 'medium',
-  status: 'todo',
   start_date: '',
   deadline: '',
   working_hours: '',
@@ -41,16 +39,6 @@ const EMPTY: FormState = {
   requires_links: false,
   reason: '',
 };
-
-const STATUSES = [
-  ['todo', 'To do'],
-  ['in_progress', 'In progress'],
-  ['on_hold', 'Paused'],
-  ['review', 'In review'],
-  ['not_approved', 'Sent back'],
-  ['completed', 'Completed'],
-  ['deadline_missed', 'Deadline missed'],
-];
 
 const ASSIGNABLE_ROLES = ['staff', 'intern', 'project_manager', 'team_lead'];
 
@@ -64,7 +52,6 @@ function fromTask(t: TaskDetail): FormState {
     project_id: String(t.project_id),
     assignee_id: t.assignee_id ? String(t.assignee_id) : '',
     priority: t.priority ?? 'medium',
-    status: t.status,
     start_date: toDatetimeLocalValue(t.start_date),
     deadline: toDatetimeLocalValue(t.deadline),
     working_hours: t.working_hours ? String(t.working_hours) : '',
@@ -138,7 +125,6 @@ function TaskFormBody({ task, onClose }: { task: TaskDetail | null; onClose: () 
       };
       if (task) {
         delete data.project_id; // a task stays in its project
-        data.status = form.status;
         if (needsReason) data.reason = form.reason.trim();
         return taskApi.update(task.id, data);
       }
@@ -212,17 +198,6 @@ function TaskFormBody({ task, onClose }: { task: TaskDetail | null; onClose: () 
               <option value="high">High</option>
             </select>
           </Field>
-          {task && (
-            <Field label="Status">
-              <select value={form.status} onChange={(e) => set('status', e.target.value)} className={input}>
-                {STATUSES.map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {l}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
           <Field label="Scheduled start">
             <input type="datetime-local" value={form.start_date} onChange={(e) => setDate('start_date', e.target.value)} className={input} />
           </Field>
