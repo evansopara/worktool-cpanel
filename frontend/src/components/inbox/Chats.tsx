@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 import type { User } from '@/types';
 import { usersApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { Sheet, SheetActions, SheetDescription, SheetTitle, initials } from '@/components/wc';
+import { Linkify, Sheet, SheetActions, SheetDescription, SheetTitle, initials } from '@/components/wc';
 import { roleLabel } from '@/components/shell/nav';
 import { errorText } from '@/lib/tasks';
 import type { ChatMessage } from '@/lib/projects';
@@ -581,7 +581,7 @@ export function MessageText({ content, mine, onQuote }: { content: string; mine:
           <span className={cn('line-clamp-3 text-[13px]', mine ? 'text-on-dark' : 'text-ink-2')}>{m.reply.text}</span>
         </span>
       )}
-      {m.body}
+      <Linkify text={m.body} className={mine ? 'text-yellow' : 'text-review'} />
     </>
   );
 }

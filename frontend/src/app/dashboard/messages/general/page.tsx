@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { getInitials, timeAgo } from '@/lib/utils';
 import { Send } from 'lucide-react';
+import { Linkify } from '@/components/wc';
 
 export default function GeneralChannelPage() {
   const { user } = useAuth();
@@ -69,7 +70,7 @@ export default function GeneralChannelPage() {
                 <div className={`px-3 py-2 rounded-2xl text-sm ${
                   isMe ? 'bg-primary text-primary-foreground rounded-tr-sm' : 'bg-muted rounded-tl-sm'
                 }`}>
-                  {msg.content}
+                  <Linkify text={msg.content} />
                 </div>
                 {reactionEntries.length > 0 && (
                   <div className="flex flex-wrap gap-1">
