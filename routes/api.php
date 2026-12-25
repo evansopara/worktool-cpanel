@@ -227,6 +227,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/performance/leaderboard', [PerformanceController::class, 'leaderboard']);
     Route::get('/performance/attendance/today', [PerformanceController::class, 'attendanceToday']);
     Route::get('/performance/attendance', [PerformanceController::class, 'attendance']);
+    Route::get('/performance/attendance/closures', [PerformanceController::class, 'closures']);
+    Route::post('/performance/attendance/closures', [PerformanceController::class, 'storeClosure']);
+    Route::post('/performance/attendance/closures/{closure}/resume', [PerformanceController::class, 'resumeClosure']);
     Route::get('/performance/people/{user}', [PerformanceController::class, 'personView']);
     Route::get('/attendance/me', [PerformanceController::class, 'myCheck']);
     Route::post('/attendance/checks/{check}/respond', [PerformanceController::class, 'respond']);

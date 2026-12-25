@@ -142,6 +142,8 @@ export function performanceMock(viewerId: number): AxiosAdapter {
       });
     }
     if (url === '/performance/attendance/today') return ok(config, today);
+    if (url === '/performance/attendance/closures') return ok(config, { closures: [], closure: null });
+    if (/^\/performance\/attendance\/closures\/\d+\/resume$/.test(url)) return ok(config, { ok: true });
     if (url === '/performance/attendance') {
       return ok(config, {
         ...range,

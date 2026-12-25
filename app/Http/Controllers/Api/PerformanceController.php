@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceCheck;
+use App\Models\AttendanceClosure;
 use App\Models\AttendanceDay;
 use App\Models\DeadlineExtensionRequest;
 use App\Models\Task;
@@ -125,7 +126,13 @@ class PerformanceController extends Controller
     private function todaySummary(bool $withRows = false): array
     {
         $now = now();
-        $out = ['date' => $now->toDateString(), 'working_day' => Attendance::isWorkingDay($now), 'sent_at' => null];
+        $closure = Attendance::closureFor($now->toDateString());
+        $out = [
+            'date' => $now->toDateString(),
+            'working_day' => Attendance::isCheckDay($now),
+            'closed' => $closure ? $this->closureData($closure) : null,
+            'sent_at' => null,
+        ];
         $day = Attendance::today($now);
         if (!$day) {
             return $out; // not sent yet: the time stays hidden
@@ -155,6 +162,63 @@ class PerformanceController extends Controller
                 ]);
         }
         return $out;
+    }
+
+    // ── Closures (holidays, year-end, stopped checks) ───────────────────
+
+    /** Only the Operations Manager and Team Leads can stop, schedule or resume checks. */
+    private function requireCloser(User $user): void
+    {
+        abort_unless(in_array($user->role, ['operations_manager', 'team_lead'], true), 403, 'Only the Operations Manager or a Team Lead can change attendance checks.');
+    }
+
+    private function closureData(AttendanceClosure $c): array
+    {
+        return [
+            'id' => $c->id,
+            'reason' => $c->reason,
+            'start_date' => $c->start_date->toDateString(),
+            'end_date' => $c->end_date?->toDateString(),
+            'open_ended' => $c->end_date === null,
+            'created_by' => $c->creator?->fullName(),
+            'resumed' => $c->resumed_at !== null,
+        ];
+    }
+
+    /** Closures that are current, scheduled or ended in the last 60 days. */
+    public function closures(Request $request)
+    {
+        $this->requireManager($request->user());
+        $since = now()->subDays(60)->toDateString();
+        $list = AttendanceClosure::with('creator:id,first_name,last_name,username')
+            ->where(fn ($q) => $q->whereNull('end_date')->orWhereDate('end_date', '>=', $since))
+            ->orderByDesc('start_date')
+            ->get();
+        return response()->json(['closures' => $list->map(fn ($c) => $this->closureData($c))->values()]);
+    }
+
+    public function storeClosure(Request $request)
+    {
+        $this->requireCloser($request->user());
+        $data = $request->validate([
+            'reason' => 'required|string|max:150',
+            'start_date' => 'required|date',
+            'end_date' => 'nullable|date|after_or_equal:start_date',
+        ]);
+        $start = Carbon::parse($data['start_date'])->toDateString();
+        $end = isset($data['end_date']) ? Carbon::parse($data['end_date'])->toDateString() : null;
+        // Stop from today: a closure with no end date runs until someone resumes it.
+        $closure = Attendance::close($data['reason'], $start, $end, $request->user()->id);
+        return response()->json(['closure' => $this->closureData($closure->load('creator'))], 201);
+    }
+
+    public function resumeClosure(Request $request, AttendanceClosure $closure)
+    {
+        $this->requireCloser($request->user());
+        $today = now()->toDateString();
+        abort_if($closure->end_date !== null && $closure->end_date->toDateString() < $today, 422, 'This closure has already ended.');
+        Attendance::resume($closure, $request->user()->id);
+        return response()->json(['ok' => true]);
     }
 
     /** Week grid and missed checks waiting for review (managers). */

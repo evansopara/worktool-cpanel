@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\AttendanceCheck;
+use App\Models\AttendanceClosure;
 use App\Models\AttendanceDay;
 use App\Models\LeaveApplication;
 use App\Models\User;
@@ -43,13 +44,63 @@ class Attendance
         return $date->isWeekday();
     }
 
+    /** The closure covering this date (holiday, year-end, open stop), or null. */
+    public static function closureFor(string $date): ?AttendanceClosure
+    {
+        return AttendanceClosure::whereDate('start_date', '<=', $date)
+            ->where(fn ($q) => $q->whereNull('end_date')->orWhereDate('end_date', '>=', $date))
+            ->orderBy('start_date')
+            ->first();
+    }
+
+    /** A check goes out only on a weekday that no closure covers. */
+    public static function isCheckDay(Carbon $date): bool
+    {
+        return self::isWorkingDay($date) && self::closureFor($date->toDateString()) === null;
+    }
+
+    /**
+     * Stop checks for a period. Checks already waiting on those dates are
+     * marked skipped, so they don't count as missed. End null = until resumed.
+     */
+    public static function close(string $reason, string $start, ?string $end, ?int $by): AttendanceClosure
+    {
+        return DB::transaction(function () use ($reason, $start, $end, $by) {
+            $closure = AttendanceClosure::create([
+                'start_date' => $start, 'end_date' => $end, 'reason' => $reason, 'created_by' => $by,
+            ]);
+            AttendanceCheck::where('status', AttendanceCheck::PENDING)
+                ->where('date', '>=', $start)
+                ->when($end, fn ($q) => $q->where('date', '<=', $end))
+                ->update(['status' => AttendanceCheck::SKIPPED]);
+            return $closure;
+        });
+    }
+
+    /**
+     * Resume checks. Open or future closures are removed; a period that is
+     * already running ends yesterday, so the days before stay recorded.
+     */
+    public static function resume(AttendanceClosure $closure, ?int $by, ?Carbon $now = null): void
+    {
+        $now ??= now();
+        $today = $now->toDateString();
+        $yesterday = $now->copy()->subDay()->toDateString();
+        if ($closure->start_date->toDateString() >= $today) {
+            $closure->delete();
+        } elseif ($closure->end_date === null || $closure->end_date->toDateString() >= $today) {
+            $closure->update(['end_date' => $yesterday]);
+        }
+        $closure->update(['resumed_by' => $by, 'resumed_at' => $now]);
+    }
+
     /**
      * Store today's send time if it isn't set yet. Only minutes still ahead
      * are drawn, so a scheduler that starts late in the day still sends one.
      */
     public static function pickDay(Carbon $now): ?AttendanceDay
     {
-        if (!self::isWorkingDay($now)) {
+        if (!self::isCheckDay($now)) {
             return null;
         }
         $date = $now->toDateString();
@@ -102,6 +153,10 @@ class Attendance
         }
 
         $date = $day->date;
+        // A day picked before a closure was added stays unsent.
+        if (self::closureFor($date)) {
+            return;
+        }
         $leave = self::onLeave($date);
         $notify = [];
 

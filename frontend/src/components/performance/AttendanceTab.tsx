@@ -1,13 +1,23 @@
 'use client';
 
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import { Check, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Avatar, Tabs } from '@/components/wc';
+import { useAuth } from '@/providers/AuthProvider';
+import { Avatar, Button, Tabs } from '@/components/wc';
 import { fmtTime } from '@/lib/tasks';
-import { performanceApi, roleName, weekday, type AttendanceWeek, type CheckStatus, type TodaySummary } from '@/lib/performance';
+import {
+  CAN_CLOSE_ROLES,
+  performanceApi,
+  roleName,
+  weekday,
+  type AttendanceWeek,
+  type CheckStatus,
+  type Closure,
+  type TodaySummary,
+} from '@/lib/performance';
 import { card, cardTitle, CheckDot, CheckPill, ErrorNote, Loading, mmss, PersonCell, th, useSecondsLeft } from './parts';
 import type { PerfUrl } from './usePerfUrl';
 
@@ -29,6 +39,8 @@ export function AttendanceTab({ url }: { url: PerfUrl }) {
 
   return (
     <>
+      <ClosuresCard today={today.data.date} />
+
       {/* Desktop */}
       <div className="hidden flex-col gap-5 lg:flex">
         <LiveCard t={today.data} />
@@ -61,10 +73,8 @@ function LiveCard({ t }: { t: TodaySummary }) {
     return (
       <section aria-label="Today’s check" className="flex flex-col gap-1.5 rounded-[28px] bg-ink px-6 py-5 text-white">
         <span className="text-xs font-bold uppercase tracking-[0.08em] text-yellow">Today’s check</span>
-        <p className="m-0 font-display text-[26px] font-bold">{t.working_day ? 'Not sent yet' : 'No check today'}</p>
-        <p className="m-0 text-[13px] text-on-dark">
-          {t.working_day ? 'It goes out to everyone at one random time between 10:00 AM and 4:30 PM. The time isn’t shown until then.' : 'Checks run Monday to Friday.'}
-        </p>
+        <p className="m-0 font-display text-[26px] font-bold">{closedHeadline(t)}</p>
+        <p className="m-0 text-[13px] text-on-dark">{closedNote(t)}</p>
       </section>
     );
   }
@@ -253,8 +263,8 @@ function MobileToday({ t }: { t: TodaySummary }) {
           </>
         ) : (
           <>
-            <p className="m-0 font-display text-[26px] font-bold">{t.working_day ? 'Not sent yet' : 'No check today'}</p>
-            <p className="m-0 text-[13.5px] text-on-dark">{t.working_day ? 'It goes out at one random time between 10:00 AM and 4:30 PM.' : 'Checks run Monday to Friday.'}</p>
+            <p className="m-0 font-display text-[26px] font-bold">{closedHeadline(t)}</p>
+            <p className="m-0 text-[13.5px] text-on-dark">{closedNote(t)}</p>
           </>
         )}
       </section>
@@ -324,5 +334,178 @@ function MobileWeek({ w }: { w: AttendanceWeek }) {
       </ul>
       <p className="m-0 px-1 text-xs text-ink-3">✓ answered · ✕ missed · – not counted. {RULE}</p>
     </>
+  );
+}
+
+// ── Stopping and scheduling checks ─────────────────────────────────────
+
+const fmtDay = (d: string) => format(parseISO(d), 'EEE, MMM d, yyyy');
+
+function untilText(c: Closure): string {
+  return c.open_ended ? 'Paused until someone resumes checks.' : `Until ${fmtDay(c.end_date ?? c.start_date)}.`;
+}
+
+function closedHeadline(t: TodaySummary): string {
+  if (t.closed) return 'Checks paused';
+  return t.working_day ? 'Not sent yet' : 'No check today';
+}
+
+function closedNote(t: TodaySummary): string {
+  if (t.closed) return `${t.closed.reason}. ${untilText(t.closed)}`;
+  return t.working_day
+    ? 'It goes out to everyone at one random time between 10:00 AM and 4:30 PM. The time isn’t shown until then.'
+    : 'Checks run Monday to Friday, except on closed days.';
+}
+
+function errorText(e: unknown): string {
+  const data = (e as { response?: { data?: { message?: string } } })?.response?.data;
+  return data?.message ?? 'Couldn’t save that. Check your connection and try again.';
+}
+
+const FIELD = 'h-10 rounded-[14px] border border-line bg-surface px-3 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink';
+
+/**
+ * Stop checks (holidays, year-end closure, or until resumed). Only the
+ * Operations Manager and Team Leads can change it; other managers see it.
+ */
+function ClosuresCard({ today }: { today: string }) {
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const canEdit = !!user && CAN_CLOSE_ROLES.includes(user.role);
+  const list = useQuery({ queryKey: ['performance', 'attendance', 'closures'], queryFn: performanceApi.closures, refetchInterval: 60_000 });
+
+  const [reason, setReason] = useState('');
+  const [start, setStart] = useState(today);
+  const [end, setEnd] = useState('');
+  const [openEnded, setOpenEnded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = () => qc.invalidateQueries({ queryKey: ['performance'] });
+  const add = useMutation({
+    mutationFn: performanceApi.addClosure,
+    onSuccess: () => {
+      setReason('');
+      setEnd('');
+      setOpenEnded(false);
+      setError(null);
+      refresh();
+    },
+    onError: (e) => setError(errorText(e)),
+  });
+  const resume = useMutation({
+    mutationFn: performanceApi.resumeClosure,
+    onSuccess: () => {
+      setError(null);
+      refresh();
+    },
+    onError: (e) => setError(errorText(e)),
+  });
+
+  const closures = list.data ?? [];
+  const isCurrent = (c: Closure) => !c.resumed && c.start_date <= today && (c.end_date === null || c.end_date >= today);
+  const isUpcoming = (c: Closure) => !c.resumed && c.start_date > today;
+  const active = closures.find(isCurrent) ?? null;
+  const canStillEnd = (c: Closure) => isCurrent(c) || isUpcoming(c);
+
+  const needReason = () => {
+    if (reason.trim()) return false;
+    setError('Give a reason first, for example “Public holiday” or “Office closed for the year”.');
+    return true;
+  };
+
+  const stopNow = () => {
+    if (needReason()) return;
+    setError(null);
+    add.mutate({ reason: reason.trim(), start_date: today, end_date: null });
+  };
+
+  const addPeriod = () => {
+    if (needReason()) return;
+    if (!start) return setError('Pick a start date.');
+    const endDate = openEnded ? null : end || start;
+    if (endDate && endDate < start) return setError('The end date is before the start date.');
+    setError(null);
+    add.mutate({ reason: reason.trim(), start_date: start, end_date: endDate });
+  };
+
+  const onResume = (c: Closure) => {
+    const msg = isUpcoming(c) ? `Cancel “${c.reason}”? Checks will run on those days.` : `Resume checks now? “${c.reason}” will end today.`;
+    if (window.confirm(msg)) resume.mutate(c.id);
+  };
+
+  return (
+    <section aria-labelledby="h-closures" className={cn(card, 'flex flex-col gap-4')}>
+      <div className="flex flex-col gap-1">
+        <h2 id="h-closures" className={cardTitle}>
+          Stop checks
+        </h2>
+        {active ? (
+          <p className="m-0 text-sm font-semibold text-missed">
+            Checks are paused: {active.reason}. {untilText(active)}
+          </p>
+        ) : (
+          <p className="m-0 text-sm text-ink-3">Checks run on weekdays. Stop them for public holidays, the year-end closure, or until someone resumes.</p>
+        )}
+      </div>
+
+      {canEdit && (
+        <div className="flex flex-col gap-3 rounded-[18px] bg-stone p-4">
+          <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
+            Reason (everyone sees it on the Attendance page)
+            <input className={FIELD} value={reason} maxLength={150} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Public holiday: Democracy Day" />
+          </label>
+          <div className="grid gap-3 sm:grid-cols-[1fr_1fr]">
+            <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
+              From
+              <input type="date" className={FIELD} value={start} onChange={(e) => setStart(e.target.value)} />
+            </label>
+            <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
+              Until (inclusive)
+              <input type="date" className={FIELD} value={end} disabled={openEnded} min={start} onChange={(e) => setEnd(e.target.value)} />
+            </label>
+          </div>
+          <label className="flex items-center gap-2 text-[13px]">
+            <input type="checkbox" checked={openEnded} onChange={(e) => setOpenEnded(e.target.checked)} />
+            No end date: keep checks stopped until I resume them
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="danger" size="md" onClick={stopNow} disabled={add.isPending}>
+              Stop checks now
+            </Button>
+            <Button variant="primary" size="md" onClick={addPeriod} disabled={add.isPending}>
+              Add closed period
+            </Button>
+          </div>
+          {error && (
+            <p role="alert" className="m-0 text-[13px] font-semibold text-missed">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
+
+      {closures.length > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          {closures.map((c) => (
+            <li key={c.id} className="flex flex-wrap items-center gap-3 border-b border-line pb-2 last:border-0">
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="text-[14px] font-bold">{c.reason}</span>
+                <span className="text-[12.5px] text-ink-3">
+                  {c.open_ended ? `From ${fmtDay(c.start_date)}, until someone resumes` : c.start_date === c.end_date ? fmtDay(c.start_date) : `${fmtDay(c.start_date)} to ${fmtDay(c.end_date ?? c.start_date)}`}
+                  {c.created_by && ` · set by ${c.created_by}`}
+                  {c.resumed && ' · resumed'}
+                </span>
+              </div>
+              {canEdit && canStillEnd(c) && (
+                <Button variant="secondary" size="sm" onClick={() => onResume(c)} disabled={resume.isPending}>
+                  {isUpcoming(c) ? 'Cancel' : 'Resume checks'}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!canEdit && <p className="m-0 text-xs text-ink-3">Only the Operations Manager and Team Leads can stop or resume checks.</p>}
+    </section>
   );
 }

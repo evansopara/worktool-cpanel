@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Mail\AppNotification;
 use App\Models\AttendanceCheck;
+use App\Models\AttendanceClosure;
 use App\Models\AttendanceDay;
 use App\Models\Notification;
 use App\Models\Task;
@@ -53,6 +54,7 @@ class PerformanceTest extends TestCase
             $t->timestamps();
         });
         $this->artisan('migrate', ['--path' => 'database/migrations/2026_11_06_000001_create_attendance_tables.php']);
+        $this->artisan('migrate', ['--path' => 'database/migrations/2026_12_25_000001_create_attendance_closures_table.php']);
 
         $make = fn (string $name, string $role) => User::forceCreate(['username' => $name, 'first_name' => ucfirst($name), 'password' => 'x', 'role' => $role]);
         $this->ops = $make('ops', 'operations_manager');
@@ -301,5 +303,71 @@ class PerformanceTest extends TestCase
         Sanctum::actingAs($this->lead);
         $this->getJson("/api/performance/people/{$this->staff->id}")->assertOk()->assertJsonCount(6, 'history');
         $this->getJson('/api/performance/overview')->assertOk();
+    }
+
+    public function test_a_holiday_closure_sends_no_check_that_day(): void
+    {
+        Attendance::close('Public holiday', '2026-10-26', '2026-10-26', $this->ops->id);
+        $this->assertNull(Attendance::pickDay(Carbon::parse('2026-10-26 08:00')), 'no check picked on a closed day');
+        $this->assertNotNull(Attendance::pickDay(Carbon::parse('2026-10-27 08:00')), 'the next day is unaffected');
+    }
+
+    public function test_a_day_picked_before_the_closure_is_not_sent(): void
+    {
+        Attendance::tick(Carbon::parse('2026-10-26 08:00'));
+        $this->assertNotNull(AttendanceDay::first());
+        Attendance::close('Year closed', '2026-10-26', null, $this->ops->id);
+        Attendance::tick(Carbon::parse('2026-10-26 14:12'));
+        $this->assertNull(AttendanceDay::first()->fired_at);
+        $this->assertSame(0, AttendanceCheck::count());
+    }
+
+    public function test_stopping_checks_skips_waiting_ones_and_resuming_restarts_them(): void
+    {
+        $this->fireAt();
+        $this->assertSame(AttendanceCheck::PENDING, $this->check($this->staff)->status);
+
+        Sanctum::actingAs($this->ops);
+        $this->postJson('/api/performance/attendance/closures', ['reason' => 'Year closed', 'start_date' => '2026-10-26'])
+            ->assertCreated()->assertJsonPath('closure.open_ended', true);
+        $this->assertSame(AttendanceCheck::SKIPPED, $this->check($this->staff)->status);
+
+        // The staff member can no longer answer it.
+        Sanctum::actingAs($this->staff);
+        $this->postJson("/api/attendance/checks/{$this->check($this->staff)->id}/respond")->assertStatus(422);
+
+        // The stopped day shows its reason to managers.
+        Sanctum::actingAs($this->ops);
+        $this->getJson('/api/performance/attendance/today')->assertOk()->assertJsonPath('closed.reason', 'Year closed');
+
+        $closure = AttendanceClosure::firstOrFail();
+        $this->postJson("/api/performance/attendance/closures/{$closure->id}/resume")->assertOk();
+        $this->assertNull(AttendanceClosure::find($closure->id), 'a closure that starts today is removed on resume');
+        $this->assertTrue(Attendance::isCheckDay(Carbon::parse('2026-10-26 09:00')));
+    }
+
+    public function test_only_operations_manager_and_team_lead_can_change_closures(): void
+    {
+        $pm = User::forceCreate(['username' => 'pm', 'first_name' => 'Pm', 'password' => 'x', 'role' => 'project_manager']);
+        $body = ['reason' => 'Public holiday', 'start_date' => '2026-12-25', 'end_date' => '2026-12-25'];
+
+        Sanctum::actingAs($this->staff);
+        $this->postJson('/api/performance/attendance/closures', $body)->assertForbidden();
+        $this->getJson('/api/performance/attendance/closures')->assertForbidden();
+
+        Sanctum::actingAs($pm);
+        $this->postJson('/api/performance/attendance/closures', $body)->assertForbidden();
+
+        Sanctum::actingAs($this->lead);
+        $this->postJson('/api/performance/attendance/closures', $body)->assertCreated();
+        $this->getJson('/api/performance/attendance/closures')->assertOk()->assertJsonCount(1, 'closures');
+    }
+
+    public function test_a_closed_day_does_not_count_against_anyone(): void
+    {
+        Attendance::close('Public holiday', '2026-10-26', '2026-10-26', $this->ops->id);
+        Attendance::tick(Carbon::parse('2026-10-26 14:12'));
+        Attendance::tick(Carbon::parse('2026-10-26 17:00'));
+        $this->assertSame(0, AttendanceCheck::where('status', AttendanceCheck::MISSED)->count());
     }
 }

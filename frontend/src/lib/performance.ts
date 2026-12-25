@@ -38,9 +38,21 @@ export type CheckStatus = 'pending' | 'answered' | 'late' | 'missed' | 'skipped'
 
 export type DayCheck = { date: string; sent_at: string; status: CheckStatus | null; responded_at: string | null };
 
+/** A stop or holiday: no checks go out between start and end (end null = until resumed). */
+export type Closure = {
+  id: number;
+  reason: string;
+  start_date: string;
+  end_date: string | null;
+  open_ended: boolean;
+  created_by: string | null;
+  resumed: boolean;
+};
+
 export type TodaySummary = {
   date: string;
   working_day: boolean;
+  closed: Closure | null;
   sent_at: string | null;
   answer_by?: string;
   expected?: number;
@@ -107,7 +119,14 @@ export const performanceApi = {
   person: (id: number, r: Range) => api.get<PersonView>(`/performance/people/${id}`, { params: r }).then((x) => x.data),
   myCheck: () => api.get<{ check: MyCheck | null }>('/attendance/me').then((x) => x.data.check),
   respond: (id: number) => api.post<{ status: CheckStatus; responded_at: string }>(`/attendance/checks/${id}/respond`).then((x) => x.data),
+  closures: () => api.get<{ closures: Closure[] }>('/performance/attendance/closures').then((x) => x.data.closures),
+  addClosure: (b: { reason: string; start_date: string; end_date: string | null }) =>
+    api.post<{ closure: Closure }>('/performance/attendance/closures', b).then((x) => x.data.closure),
+  resumeClosure: (id: number) => api.post(`/performance/attendance/closures/${id}/resume`).then((x) => x.data),
 };
+
+/** Only the Operations Manager and Team Leads can stop, schedule or resume checks. */
+export const CAN_CLOSE_ROLES = ['operations_manager', 'team_lead'];
 
 // Everyone except Team Leads answers the daily check (decided 2026-11-06).
 export const CHECKED_ROLES = ['operations_manager', 'project_manager', 'customer_support_officer', 'staff', 'intern'];
