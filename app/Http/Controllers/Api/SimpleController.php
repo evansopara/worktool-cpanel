@@ -15,9 +15,11 @@ use App\Models\IssueReport;
 use App\Models\ReviewLink;
 use App\Models\Note;
 use App\Models\ClientSentiment;
+use App\Models\Upload;
 use App\Models\User;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Carbon\Carbon;
 
@@ -40,19 +42,40 @@ class SimpleController extends Controller
 
     public function leaveStore(Request $request)
     {
+        // Either a range (start_date–end_date) or chosen days (dates), e.g.
+        // the 23rd, 26th and 28th without the days between.
         $data = $request->validate([
-            'leave_type' => 'required|string|in:day_off,leave_of_absence',
-            'start_date' => 'required|date',
-            'end_date' => 'required|date|after_or_equal:start_date',
+            'leave_type' => ['required', 'string', Rule::in(LeaveApplication::TYPES)],
+            'dates' => 'nullable|array|min:1|max:60',
+            'dates.*' => 'required|date_format:Y-m-d|distinct',
+            'start_date' => 'required_without:dates|nullable|date',
+            'end_date' => 'required_without:dates|nullable|date|after_or_equal:start_date',
             'reason' => 'nullable|string',
         ]);
 
-        $start = Carbon::parse($data['start_date']);
-        $end = Carbon::parse($data['end_date']);
-        $workingDays = 0;
-        for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
-            if (!$d->isWeekend()) {
-                $workingDays++;
+        if (!empty($data['dates'])) {
+            $dates = collect($data['dates'])->sort()->values();
+            $weekend = $dates->first(fn ($d) => Carbon::parse($d)->isWeekend());
+            if ($weekend) {
+                return response()->json([
+                    'message' => Carbon::parse($weekend)->format('D j M') . ' is a weekend. Choose working days only (Monday to Friday).',
+                    'errors' => ['dates' => ['Choose working days only.']],
+                ], 422);
+            }
+            $data['dates'] = $dates->all();
+            $data['start_date'] = $dates->first();
+            $data['end_date'] = $dates->last();
+            $start = Carbon::parse($data['start_date']);
+            $workingDays = $dates->count();
+        } else {
+            $data['dates'] = null;
+            $start = Carbon::parse($data['start_date']);
+            $end = Carbon::parse($data['end_date']);
+            $workingDays = 0;
+            for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
+                if (!$d->isWeekend()) {
+                    $workingDays++;
+                }
             }
         }
 
@@ -87,7 +110,7 @@ class SimpleController extends Controller
                 $recipientId,
                 'leave_application',
                 'New Leave Application',
-                "{$leave->user->first_name} submitted a leave request ({$leave->start_date} – {$leave->end_date}).",
+                "{$leave->user->first_name} submitted a leave request ({$this->leavePeriod($leave)}).",
                 $leave->id,
                 'leave_application',
             );
@@ -99,6 +122,10 @@ class SimpleController extends Controller
     public function leaveDecide(Request $request, LeaveApplication $leave)
     {
         $this->authorizeRole($request, ['operations_manager', 'team_lead']);
+        // Operations Managers apply for leave too; another reviewer decides it.
+        if ((int) $leave->user_id === (int) $request->user()->id) {
+            return response()->json(['message' => 'Someone else has to decide your own leave application.'], 403);
+        }
         $data = $request->validate([
             'status' => 'required|in:approved,rejected',
             'review_comment' => 'nullable|string',
@@ -113,12 +140,28 @@ class SimpleController extends Controller
             $leave->user_id,
             'leave_decided',
             "Leave Application {$label}",
-            "Your leave request ({$leave->start_date} – {$leave->end_date}) was {$data['status']}.",
+            "Your leave request ({$this->leavePeriod($leave)}) was {$data['status']}.",
             $leave->id,
             'leave_application',
         );
 
         return response()->json($leave->load(['user', 'reviewer']));
+    }
+
+    /** "23 Nov – 28 Nov 2026", or "23, 26 and 28 Nov 2026" for chosen days. */
+    private function leavePeriod(LeaveApplication $leave): string
+    {
+        $start = Carbon::parse($leave->start_date);
+        $end = Carbon::parse($leave->end_date);
+        if (!empty($leave->dates)) {
+            $days = collect($leave->dates)->map(fn ($d) => Carbon::parse($d));
+            $sameMonth = $start->format('Y-m') === $end->format('Y-m');
+            $parts = $days->map(fn ($d) => $sameMonth ? $d->format('j') : $d->format('j M'))->all();
+            $last = array_pop($parts);
+            $list = $parts ? implode(', ', $parts) . ' and ' . $last : $last;
+            return $list . ($sameMonth ? $end->format(' M Y') : $end->format(' Y'));
+        }
+        return $start->isSameDay($end) ? $start->format('j M Y') : $start->format('j M') . ' – ' . $end->format('j M Y');
     }
 
     // ==================== BOOKINGS ====================
@@ -189,7 +232,7 @@ class SimpleController extends Controller
         $user = $request->user();
         $query = TechnicalSupportRequest::with(['requester', 'assignedTo']);
 
-        if (in_array($user->role, ['staff', 'intern'])) {
+        if (!self::managesSupport($user)) {
             $query->where('requester_id', $user->id);
         }
 
@@ -227,8 +270,22 @@ class SimpleController extends Controller
         return response()->json($req, 201);
     }
 
+    /**
+     * Who works the support queue (the menu calls it "Technical management"):
+     * technical support staff and every manager role. Everyone else only
+     * sees and follows their own requests.
+     */
+    private static function managesSupport(User $user): bool
+    {
+        return $user->isManager() || self::isTechSupport($user);
+    }
+
     public function supportUpdate(Request $request, TechnicalSupportRequest $support)
     {
+        if (!self::managesSupport($request->user())) {
+            abort(403);
+        }
+
         $data = $request->validate([
             'status' => 'sometimes|string',
             'assigned_to_id' => 'nullable|integer|exists:users,id',
@@ -551,6 +608,7 @@ class SimpleController extends Controller
 
     public function sopStore(Request $request)
     {
+        $this->authorizeSopWrite($request);
         $data = $request->validate([
             'title' => 'required|string',
             'description' => 'nullable|string',
@@ -558,6 +616,10 @@ class SimpleController extends Controller
         ]);
         $data['created_by'] = $request->user()->id;
         $data['status'] = 'active';
+        // The live sops table has a required department column with no default.
+        if (Schema::hasColumn('sops', 'department')) {
+            $data['department'] = $request->user()->department ?: ($data['category'] ?? null) ?: 'General';
+        }
 
         $sop = Sop::create($data);
         return response()->json($sop, 201);
@@ -570,23 +632,33 @@ class SimpleController extends Controller
 
     public function sopUpdate(Request $request, Sop $sop)
     {
-        $sop->update($request->validate([
+        $this->authorizeSopWrite($request);
+        $data = $request->validate([
             'title' => 'sometimes|string',
             'description' => 'nullable|string',
             'category' => 'nullable|string',
             'status' => 'nullable|string',
-        ]));
+            // The SOP's files: the full list of upload ids (add or remove = send the new list).
+            'attachments' => 'sometimes|array|max:20',
+            'attachments.*' => 'string',
+        ]);
+        if (array_key_exists('attachments', $data)) {
+            $data['attachments'] = Upload::attachments($data['attachments']) ?: null;
+        }
+        $sop->update($data);
         return response()->json($sop);
     }
 
-    public function sopDestroy(Sop $sop)
+    public function sopDestroy(Request $request, Sop $sop)
     {
+        $this->authorizeSopWrite($request);
         $sop->delete();
         return response()->json(['message' => 'SOP deleted.']);
     }
 
     public function sopSegmentStore(Request $request, Sop $sop)
     {
+        $this->authorizeSopWrite($request);
         $data = $request->validate([
             'title' => 'required|string',
             'content' => 'required|string',
@@ -600,6 +672,8 @@ class SimpleController extends Controller
 
     public function sopSegmentUpdate(Request $request, Sop $sop, SopSegment $segment)
     {
+        $this->authorizeSopWrite($request);
+        abort_unless((int) $segment->sop_id === (int) $sop->id, 404);
         $segment->update($request->validate([
             'title' => 'sometimes|string',
             'content' => 'sometimes|string',
@@ -608,10 +682,18 @@ class SimpleController extends Controller
         return response()->json($segment);
     }
 
-    public function sopSegmentDestroy(Sop $sop, SopSegment $segment)
+    public function sopSegmentDestroy(Request $request, Sop $sop, SopSegment $segment)
     {
+        $this->authorizeSopWrite($request);
+        abort_unless((int) $segment->sop_id === (int) $sop->id, 404);
         $segment->delete();
         return response()->json(['message' => 'Segment deleted.']);
+    }
+
+    // Everyone can read SOPs; only Operations Managers change them.
+    private function authorizeSopWrite(Request $request): void
+    {
+        $this->authorizeRole($request, ['operations_manager']);
     }
 
     // ==================== ISSUE REPORTS ====================
@@ -746,6 +828,12 @@ class SimpleController extends Controller
 
     public function reviewLinkRespond(Request $request, ReviewLink $reviewLink)
     {
+        // Only the reviewer it was sent to, or a Team Lead / Operations Manager.
+        $user = $request->user();
+        if ((int) $reviewLink->assigned_to !== $user->id && !in_array($user->role, ['operations_manager', 'team_lead'])) {
+            abort(403);
+        }
+
         $data = $request->validate([
             'status' => 'required|in:approved,not_approved',
             'review_comment' => 'nullable|string',
